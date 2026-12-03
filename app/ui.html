@@ -1,0 +1,970 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>GC9790Plus 峰解析与换算器</title>
+<style>
+  :root{
+    --bg:#f6f7f9;--panel:#ffffff;--line:#e3e6ea;--ink:#1f2430;--muted:#7a828e;
+    --accent:#2064c7;--accent2:#e8f0fb;--warn:#c0562b;--ok:#2f8f5b;
+    --head:#fafbfc;--hover:#f7f9fc;--rowline:#eef0f3;--label:#4a5361;--dim:#98a1ad;
+    --chip:#eef1f5;--chipink:#5b6472;--fidchip:#eaf4ee;--fidink:#2f7d51;
+    --tcdchip:#f3ecfb;--tcdink:#6b4ba8;--picked:#f2f8e9;--pickedon:#e6f1d6;
+    --banner:#fdf3e3;--bannerline:#f0e2c8;--bannerink:#94560f;--bannerink2:#8a4b06;
+    --selbar:#f4f8fd;--dropbg:rgba(32,100,199,.12);
+    --chartbg:#ffffff;--grid:#e4e9ef;--axis:#cfd5dd;--axisink:#a8afba;--seam:#8a93a0;--peakbad:#b0b7c1;
+    --fidline:#1f4e79;--tcdline:#7b52c0;
+    --p-h2:#7b52c0;--p-ch4:#2064c7;--p-co:#2f8f5b;--p-c2h4:#c0562b;--p-c2h6:#a06818;--p-c2h2:#b0356b;
+    color-scheme:light;
+  }
+  /* 深色：中性黑灰（跟随系统或手动切换时由 JS 给 <html> 打 data-theme） */
+  :root[data-theme="dark"]{
+    --bg:#1f1f1f;--panel:#252526;--line:#333333;--ink:#d4d4d4;--muted:#9d9d9d;
+    --accent:#4d9fff;--accent2:#2b3036;--warn:#e0a45f;--ok:#5fbf7f;
+    --head:#2d2d30;--hover:#2a2a2b;--rowline:#2b2b2b;--label:#c8c8c8;--dim:#8a8a8a;
+    --chip:#333333;--chipink:#c0c0c0;--fidchip:#20302a;--fidink:#7fce9a;
+    --tcdchip:#2b2436;--tcdink:#c0a6e8;--picked:#2e3524;--pickedon:#3a4429;
+    --banner:#2f2a1f;--bannerline:#463c28;--bannerink:#e0b878;--bannerink2:#f0cc94;
+    --selbar:#232629;--dropbg:rgba(77,159,255,.12);
+    --chartbg:#181818;--grid:#2a2a2a;--axis:#3a3a3a;--axisink:#8f8f8f;--seam:#6f6f6f;--peakbad:#7a7a7a;
+    --fidline:#6fb3e0;--tcdline:#b48ef0;
+    --p-h2:#b48ef0;--p-ch4:#6fb3e0;--p-co:#5fbf7f;--p-c2h4:#e88a63;--p-c2h6:#d6b062;--p-c2h2:#e884b4;
+    color-scheme:dark;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;font:13px/1.5 "Microsoft YaHei","Segoe UI",system-ui,sans-serif;color:var(--ink);
+       background:var(--bg);height:100vh;display:flex;flex-direction:column;overflow:hidden}
+  header{display:flex;gap:8px;align-items:center;padding:7px 12px;background:var(--panel);
+         border-bottom:1px solid var(--line);flex-wrap:wrap}
+  header h1{font-size:14px;margin:0 6px 0 0;font-weight:600}
+  input,select,button{font:inherit;color:inherit}
+  input[type=text],input[type=number]{border:1px solid var(--line);border-radius:6px;padding:3px 7px;background:var(--panel)}
+  input[type=number]{width:80px;text-align:right}
+  button{border:1px solid var(--line);background:var(--panel);border-radius:6px;padding:3px 10px;cursor:pointer}
+  button:hover{border-color:var(--accent);color:var(--accent)}
+  button.primary{background:var(--accent);border-color:var(--accent);color:#fff}
+  button.primary:hover{filter:brightness(1.08);color:#fff}
+  #root{flex:1;min-width:220px}
+  main{flex:1;display:flex;min-height:0}
+  aside{width:312px;border-right:1px solid var(--line);background:var(--panel);display:flex;flex-direction:column;min-height:0}
+  .tabs{display:flex;border-bottom:1px solid var(--line)}
+  .tabs button{flex:1;border:0;border-radius:0;padding:6px 0;background:var(--head);color:var(--chipink)}
+  .tabs button.on{background:var(--panel);color:var(--accent);box-shadow:inset 0 -2px 0 var(--accent);font-weight:600}
+  .bar{padding:5px 8px;border-bottom:1px solid var(--line)}
+  #list{flex:1;overflow:auto;padding-bottom:10px}
+  .fold{padding:3px 8px;cursor:pointer;user-select:none;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .fold:hover{background:var(--hover)}
+  .fold .arw{display:inline-block;width:12px;color:var(--dim)}
+  .fold .dt{color:var(--dim);font-size:11px;margin-left:4px}
+  .sitem{padding:3px 10px 3px 24px;cursor:pointer;border-left:2px solid transparent}
+  .sitem:hover{background:var(--accent2)}
+  .sitem.on{background:var(--accent2);border-left-color:var(--accent)}
+  .sitem.picked{background:var(--picked)}
+  .sitem.picked.on{background:var(--pickedon)}
+  .pk{margin:0 5px 0 0;vertical-align:-1px;accent-color:var(--accent);cursor:pointer}
+  .sitem .nm{display:flex;align-items:flex-start;font-size:12px;word-break:break-all}
+  .sitem .nm span{flex:1}
+  .hint{font-size:9.5px;color:var(--dim);font-weight:400}
+  .fold .pk{margin-right:5px}
+  .chip.dir{background:var(--chip);color:var(--chipink);max-width:110px;overflow:hidden;
+    text-overflow:ellipsis;white-space:nowrap;display:inline-block;vertical-align:bottom}
+  .sitem .sub{font-size:11px;color:var(--muted)}
+  .chip{display:inline-block;font-size:10px;padding:0 4px;border-radius:7px;background:var(--chip);color:var(--chipink);margin-right:3px}
+  .chip.fid{background:var(--fidchip);color:var(--fidink)}
+  .chip.tcd{background:var(--tcdchip);color:var(--tcdink)}
+  section.center{flex:1;display:flex;flex-direction:column;min-width:0}
+  .pane{padding:7px 12px 8px;background:var(--panel);border-bottom:1px solid var(--line)}
+  .title{display:flex;gap:10px;align-items:baseline;flex-wrap:wrap}
+  .title b{font-size:14px}
+  .muted{color:var(--muted);font-size:12px}
+  .params{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-top:6px}
+  .params label{font-size:12px;color:var(--label);display:flex;gap:4px;align-items:center}
+  .flag{font-size:11px;color:var(--warn)}
+  .flag.ok{color:var(--ok)}
+  #adv{display:none;margin-top:7px;padding:7px 9px;border:1px dashed var(--line);border-radius:6px}
+  #kGrid{display:flex;gap:12px;flex-wrap:wrap;margin-top:4px}
+  #kGrid label{font-size:12px;display:flex;gap:4px;align-items:center}
+  #banner{display:none;padding:6px 12px;background:var(--banner);color:var(--bannerink);border-bottom:1px solid var(--bannerline);font-size:12.5px}
+  #banner b{color:var(--bannerink2)}
+  .scroll{flex:1;overflow:auto;min-height:0;background:var(--panel)}
+  table{border-collapse:collapse;width:100%;font-size:12.5px}
+  th,td{border-bottom:1px solid var(--rowline);padding:6px 8px;text-align:right;white-space:nowrap}
+  th{position:sticky;top:0;background:var(--head);font-weight:600;color:var(--label);z-index:2}
+  td.l,th.l{text-align:left;color:var(--label);font-weight:600;background:var(--head)}
+  tr:hover td{background:var(--hover)}
+  tr:hover td.l{background:var(--head)}
+  td.na{color:var(--dim)}
+  .sw{display:inline-block;width:8px;height:8px;border-radius:2px;margin-right:4px;vertical-align:0px}
+  .canvas-wrap{height:300px;background:var(--chartbg);border-top:1px solid var(--line)}
+  canvas{display:block;width:100%;height:100%}
+  .drop{position:fixed;inset:0;background:var(--dropbg);border:3px dashed var(--accent);
+        display:none;align-items:center;justify-content:center;font-size:20px;color:var(--accent);z-index:99}
+  .prog{position:fixed;bottom:0;left:0;right:0;height:3px;background:var(--line)}
+  .prog i{display:block;height:100%;width:0;background:var(--accent);transition:width .2s}
+  #status{margin-left:auto;font-size:12px;color:var(--muted)}
+  /* 首次运行：标准曲线导入引导 */
+  #calibSetup{display:none;padding:8px 12px;background:var(--banner);border-bottom:1px solid var(--bannerline);
+    font-size:12.5px;color:var(--bannerink)}
+  #calibSetup b{color:var(--bannerink2)}
+  #calibSetup a{color:var(--accent)}
+  #calibSetup .row{display:flex;gap:6px;align-items:center;flex-wrap:wrap}
+  #calibSetup button{padding:2px 9px;font-size:12px}
+  #calibPaste{display:none;margin-top:6px}
+  #calibPaste textarea{width:100%;height:120px;font:12px Consolas,monospace;border:1px solid var(--line);
+    border-radius:6px;padding:6px;background:var(--panel);color:var(--ink);resize:vertical}
+  #calibMsg{margin-left:8px;font-size:12px}
+  /* 批量导出工具条：两行，窄侧栏也不乱换行 */
+  #selBar{background:var(--selbar);display:none;flex-direction:column;gap:5px;padding:6px 8px}
+  .selrow{display:flex;gap:4px;align-items:center;font-size:11.5px;min-width:0}
+  .selrow button{padding:1px 7px;white-space:nowrap}
+  .selrow #selCnt{color:var(--accent);font-weight:600;margin-right:auto;white-space:nowrap}
+  .selrow select{padding:1px 4px;border:1px solid var(--line);border-radius:6px;background:var(--panel)}
+  .selrow #btnExpGo{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis}
+  /* 小屏 / 低分辨率适配 */
+  @media (max-width:1400px){
+    aside{width:286px}
+    th,td{padding:5px 6px;font-size:12px}
+    .canvas-wrap{height:260px}
+    header{padding:6px 10px;gap:6px}
+    #root{min-width:150px}
+  }
+  @media (max-width:1180px){
+    aside{width:250px}
+    .sitem{padding-left:20px}
+    .fold,.sitem{font-size:11.5px}
+    input[type=number]{width:64px}
+    .canvas-wrap{height:215px}
+    .params{gap:8px}
+  }
+  @media (max-height:820px){
+    .canvas-wrap{height:230px}
+    .pane{padding:6px 10px}
+  }
+  @media (max-height:700px){
+    .canvas-wrap{height:175px}
+    .params{margin-top:4px}
+    .title b{font-size:13px}
+    .bar{padding:4px 8px}
+  }
+</style>
+</head>
+<body>
+<header>
+  <h1>GC9790Plus 换算器</h1>
+  <input id="root" type="text" spellcheck="false">
+  <button id="btnScan" class="primary">扫描</button>
+  <input id="filter" type="text" placeholder="过滤 样品/文件夹…" style="width:150px">
+  <button id="btnExp" class="primary">批量导出</button>
+  <select id="theme" title="界面主题：跟随系统 / 浅色 / 深色">
+    <option value="auto">跟随系统</option><option value="light">浅色</option><option value="dark">深色</option>
+  </select>
+  <span id="status"></span>
+</header>
+<div id="calibSetup">
+  <div class="row">
+    <b>还没有标准曲线（K 值）。</b>
+    <span>请按 <a href="/docs/标准曲线导入须知.md" target="_blank">docs/标准曲线导入须知.md</a> 操作：把你的离线计算表 Excel + 提示词丢给网页 AI，拿到 JSON 后粘到下面。</span>
+    <button id="btnCalibPaste">粘贴 JSON</button>
+    <button id="btnCalibManual">手动填 K</button>
+  </div>
+  <div id="calibPaste">
+    <textarea id="calibJson" spellcheck="false" placeholder='把 AI 给出的整段 JSON 粘到这里（含外面的大括号）'></textarea>
+    <div class="row" style="margin-top:5px">
+      <button id="btnCalibSave" class="primary">保存并重算</button>
+      <span id="calibMsg"></span>
+    </div>
+  </div>
+</div>
+
+
+<main>
+  <aside>
+    <div class="tabs">
+      <button id="tabRecent" class="on">按日期</button>
+      <button id="tabTree">文件夹</button>
+    </div>
+    <div class="bar" style="font-size:11.5px;color:var(--muted)"><span id="cntBox">未扫描</span></div>
+    <div class="bar" id="selBar" style="display:none">
+      <div class="selrow">
+        <span id="selCnt">未选</span>
+        <button id="btnSelAll">全选</button>
+        <button id="btnSelNone">清空</button>
+      </div>
+      <div class="selrow">
+        <select id="fmt"><option value="xlsx">Excel</option><option value="csv">CSV</option></select>
+        <button id="btnExpGo" class="primary">导出全部</button>
+        <button id="btnExpCancel">取消</button>
+      </div>
+    </div>
+    <div id="list"></div>
+  </aside>
+
+  <section class="center">
+    <div class="pane">
+      <div class="title"><b id="tName">← 左边点一个样品，或把 .src 拖进窗口</b><span class="muted" id="tMeta"></span></div>
+      <div class="params">
+        <label>催化剂量 <input id="pMass" type="number" step="0.1" value="2"> mg <span id="massFlag" class="flag"></span></label>
+        <label>反应时间 <input id="pTime" type="number" step="0.1" value="3"> h</label>
+        <label>进样 <input id="pVinj" type="number" step="0.01" value="0.1"> mL</label>
+        <label>顶空 <input id="pVhs" type="number" step="1" value="67"> mL</label>
+        <label>催化剂预设 <select id="pCalib"></select></label>
+        <button id="btnAdv">高级</button>
+        <button id="btnExportOne" class="primary">导出这个样品</button>
+      </div>
+      <div id="adv">
+        <div class="muted" id="calibHint"></div>
+        <div id="kGrid"></div>
+        <div class="params" style="margin-top:6px">
+          <label title="峰面积 = 按积分起止点积分 × 这个系数（mV·s→fA·s，正常就是 1000，一般不用改）">面积换算系数 <input id="pCoef" type="number" step="100" value="1000"></label>
+          <label>RT容差 <input id="pTol" type="number" step="0.1" value="1.0"> min</label>
+          <label>最小面积 <input id="pMin" type="number" step="10" value="100"></label>
+          <button id="btnSaveK">保存 K</button>
+          <span class="muted" id="kMsg"></span>
+        </div>
+      </div>
+    </div>
+
+    <div id="banner"></div>
+
+    <div class="scroll">
+      <table id="ptab"><thead></thead><tbody></tbody></table>
+    </div>
+
+    <div class="canvas-wrap"><canvas id="cv"></canvas></div>
+  </section>
+</main>
+
+<div class="drop" id="drop">松手：自动识别并配对 FID / TCD</div>
+<div class="prog"><i id="prog"></i></div>
+
+<script>
+const $ = s => document.querySelector(s);
+const S = {tree: null, cur: null, ana: null, tab: 'recent', open: new Set(), sel: new Set(),
+  selMode: false, q: '', autoOpened: false,
+  p: {mass: 2, time: 3, vinj: 0.1, vhs: 67, coef: 1000, tol: 1.0, min_area: 100}};
+let CAL = null;
+/* ---------------- 主题：跟随系统 + 手动三档（auto / light / dark） ---------------- */
+let THEME = {pal: {}, c: {}};
+function refreshTheme() {
+  const cs = getComputedStyle(document.documentElement);
+  const g = n => cs.getPropertyValue(n).trim() || '#888';
+  THEME.pal = {h2: g('--p-h2'), ch4: g('--p-ch4'), co: g('--p-co'),
+               c2h4: g('--p-c2h4'), c2h6: g('--p-c2h6'), c2h2: g('--p-c2h2')};
+  THEME.c = {grid: g('--grid'), axis: g('--axis'), axisink: g('--axisink'), seam: g('--seam'),
+             bad: g('--peakbad'), dim: g('--dim'), fid: g('--fidline'), tcd: g('--tcdline'),
+             accent: g('--accent')};
+}
+const PALETTE = new Proxy({}, {get: (_, k) => THEME.pal[String(k).toLowerCase()] || THEME.c.dim || '#888'});
+const mqDark = window.matchMedia('(prefers-color-scheme: dark)');
+function themeMode() { return localStorage.getItem('gc_theme') || 'auto'; }
+function applyTheme() {
+  const m = themeMode();
+  const dark = (m === 'dark') || (m === 'auto' && mqDark.matches);
+  document.documentElement.setAttribute('data-theme', dark ? 'dark' : 'light');
+  const sel = document.getElementById('theme');
+  if (sel) sel.value = m;
+  refreshTheme();
+  if (typeof draw === 'function') draw();
+}
+const onScheme = () => { if (themeMode() === 'auto') applyTheme(); };
+if (mqDark.addEventListener) mqDark.addEventListener('change', onScheme);
+else if (mqDark.addListener) mqDark.addListener(onScheme);
+
+async function api(path, opt) {
+  const r = await fetch(path, opt);
+  const j = await r.json();
+  if (j.error) throw new Error(j.error);
+  return j;
+}
+const fmt = (v, d = 3) => (v === null || v === undefined || v === '' || isNaN(v)) ? '—' : (+v).toFixed(d);
+const sci = (v, d = 3) => (v === null || v === undefined || isNaN(v)) ? '—' : (+v).toPrecision(d);
+
+/* ---------------- 参数 ---------------- */
+function bindParams() {
+  const map = {pMass:'mass', pTime:'time', pVinj:'vinj', pVhs:'vhs', pCoef:'coef', pTol:'tol', pMin:'min_area'};
+  for (const [id, key] of Object.entries(map)) {
+    const el = $('#' + id);
+    const sav = localStorage.getItem('gc_' + key);
+    if (sav !== null && sav !== '') el.value = sav;
+    S.p[key] = el.value === '' ? null : +el.value;
+    el.oninput = () => {
+      S.p[key] = el.value === '' ? null : +el.value;
+      localStorage.setItem('gc_' + key, el.value);
+      renderTable(); draw();
+    };
+  }
+}
+
+/* ---------------- 左侧 ---------------- */
+async function scan() {
+  const root = $('#root').value.trim();
+  $('#status').textContent = '扫描中…';
+  try {
+    S.tree = await api('/api/tree?root=' + encodeURIComponent(root));
+    const newest = S.tree.dirs.filter(d => d.samples.length).sort((a, b) => b.date - a.date)[0];
+    openLatestDayOnly();
+    $('#cntBox').textContent = `${S.tree.dirs.length} 文件夹 · ${S.tree.n_samples} 样品`;
+    renderList(); updateSelBar(); $('#status').textContent = '就绪';
+    if (!S.autoOpened && newest) { S.autoOpened = true; analyze(newest.samples[0].path); }
+  } catch (e) { $('#status').textContent = '扫描失败：' + e.message; }
+}
+function buildTree(dirs) {
+  const root = {name: '', path: '', children: {}, samples: []};
+  for (const d of dirs) {
+    const parts = (d.reldir === '.' || d.reldir === '') ? [] : d.reldir.split('\\');
+    let node = root, path = '';
+    for (const p of parts) {
+      path = path ? path + '\\' + p : p;
+      if (!node.children[p]) node.children[p] = {name: p, path, children: {}, samples: []};
+      node = node.children[p];
+    }
+    node.samples = node.samples.concat(d.samples);
+  }
+  return root;
+}
+function hhmm(v) {
+  const s = String(v || '').replace(/\D/g, '');
+  return s.length >= 4 ? s.slice(0, 2) + ':' + s.slice(2, 4) : (s || '');
+}
+function sampleRow(s, dirTag) {
+  const d = document.createElement('div');
+  const on = S.sel.has(s.path);
+  d.className = 'sitem' + (S.cur && S.cur.path === s.path ? ' on' : '') + (on ? ' picked' : '');
+  d.innerHTML = `<div class="nm">${S.selMode ? `<input type="checkbox" class="pk" ${on ? 'checked' : ''}>` : ''}<span>${s.sample}</span></div>
+    <div class="sub"><span class="chip fid">${s.fid ? 'FID' : '—'}</span><span class="chip tcd">${s.tcd ? 'TCD' : '—'}</span>${hhmm(s.hm)}` +
+    (dirTag ? `<span class="chip dir" title="${dirTag}">${dirTag}</span>` : '') + '</div>';
+  const cb = d.querySelector('.pk');
+  if (cb) cb.onclick = e => { e.stopPropagation(); toggleSel(s.path); };
+  d.onclick = e => { e.stopPropagation(); analyze(s.path); };
+  return d;
+}
+function toggleSel(path) {
+  if (S.sel.has(path)) S.sel.delete(path); else S.sel.add(path);
+  updateSelBar(); renderList();
+}
+function updateSelBar() {
+  const n = S.sel.size;
+  const c = $('#selCnt'), go = $('#btnExpGo');
+  if (c) { c.textContent = n ? `已选 ${n}` : '未选'; c.style.color = n ? 'var(--accent)' : 'var(--muted)'; }
+  if (go) go.textContent = n ? `导出 ${n} 个` : '导出全部';
+}
+function foldRow(opt) {
+  const opened = S.open.has(opt.key);
+  const all = opt.samples.length > 0 && opt.samples.every(s => S.sel.has(s.path));
+  const row = document.createElement('div');
+  row.className = 'fold';
+  row.style.paddingLeft = (6 + (opt.depth || 0) * 13) + 'px';
+  row.innerHTML = (S.selMode ? `<input type="checkbox" class="pk" ${all ? 'checked' : ''} title="勾选这一组全部样品">` : '') +
+    `<span class="arw">${opened ? '▾' : '▸'}</span>${opt.label}` +
+    (opt.count !== undefined && opt.count !== '' ? `<span class="dt">${opt.count}</span>` : '');
+  const cb = row.querySelector('.pk');
+  if (cb) cb.onclick = e => {
+    e.stopPropagation();
+    const on = e.target.checked;
+    opt.samples.forEach(s => on ? S.sel.add(s.path) : S.sel.delete(s.path));
+    updateSelBar(); renderList();
+  };
+  row.onclick = () => { opened ? S.open.delete(opt.key) : S.open.add(opt.key); renderList(); };
+  if (opt.title) row.title = opt.title;
+  return row;
+}
+function collect(node, out) {
+  out = out || [];
+  for (const s of node.samples || []) out.push(s);
+  for (const k of Object.keys(node.children || {})) collect(node.children[k], out);
+  return out;
+}
+function cmpSampleAsc(a, b) {
+  const ha = String(a.hm || ''), hb = String(b.hm || '');
+  if (ha !== hb) return ha.localeCompare(hb);                 // HHMM 升序 = 时间早→晚
+  return String(a.fname || a.path).localeCompare(String(b.fname || b.path), 'zh');
+}
+function renderList() {
+  const box = $('#list'); box.innerHTML = '';
+  if (!S.tree) return;
+  const q = S.q.toLowerCase();
+  const hit = s => !q || s.sample.toLowerCase().includes(q);
+  if (S.tab === 'recent') {
+    // 年 → 月 → 日；日期一律取「文件夹名」里的日期，同一天不同文件夹合并成一天
+    const dirs = S.tree.dirs.filter(d => d.samples.length);
+    const Y = new Map();
+    for (const d of dirs) {
+      const ds = d.date || 0;
+      const y = ds ? Math.floor(ds / 10000) : 0;
+      const m = ds ? Math.floor(ds / 100) % 100 : 0;
+      if (!Y.has(y)) Y.set(y, new Map());
+      const M = Y.get(y);
+      if (!M.has(m)) M.set(m, new Map());
+      const D = M.get(m);
+      if (!D.has(ds)) D.set(ds, []);
+      D.get(ds).push(d);
+    }
+    const pad2 = n => String(n).padStart(2, '0');
+    for (const y of [...Y.keys()].sort((a, b) => b - a)) {
+      const M = Y.get(y);
+      const yDirs = [...M.values()].flatMap(mm => [...mm.values()].flat());
+      const ySamples = yDirs.flatMap(d => d.samples);
+      if (q && !ySamples.some(hit) && !yDirs.some(d => d.reldir.toLowerCase().includes(q))) continue;
+      const yKey = 'Y' + y;
+      box.appendChild(foldRow({key: yKey, label: y ? String(y) : '未标日期', depth: 0,
+        count: `${ySamples.length} 个样品`, samples: ySamples}));
+      if (!S.open.has(yKey)) continue;
+      for (const m of [...M.keys()].sort((a, b) => b - a)) {
+        const D = M.get(m);
+        const mDirs = [...D.values()].flat();
+        const mSamples = mDirs.flatMap(d => d.samples);
+        const mLabel = (y && m) ? `${y}-${pad2(m)}` : '未标日期';
+        const mKey = 'M' + y + '-' + m;
+        box.appendChild(foldRow({key: mKey, label: mLabel, depth: 1,
+          count: `${mSamples.length} 个样品`, samples: mSamples}));
+        if (!S.open.has(mKey)) continue;
+        for (const ds of [...D.keys()].sort((a, b) => b - a)) {
+          const dayDirs = D.get(ds);
+          const dSamples = dayDirs.flatMap(d => d.samples)
+            .sort(cmpSampleAsc);
+          const multi = dayDirs.length > 1;
+          const tagOf = new Map();
+          if (multi) dayDirs.forEach(dd => dd.samples.forEach(s => tagOf.set(s.path, dd.reldir)));
+          const dKey = 'D' + ds;
+          const dLabel = ds ? `${ds.toString().slice(0, 4)}-${String(ds).slice(4, 6)}-${String(ds).slice(6, 8)}` : '未标日期';
+          const extra = dayDirs.length > 1 ? ` · 合并 ${dayDirs.length} 个文件夹` : ' · ' + dayDirs[0].name;
+          box.appendChild(foldRow({key: dKey, label: dLabel, depth: 2,
+            title: dayDirs.map(d => d.reldir).join('\n'),
+            count: `${dSamples.length} 个样品${extra}`, samples: dSamples}));
+          if (!S.open.has(dKey)) continue;
+          for (const s of dSamples) if (hit(s)) box.appendChild(sampleRow(s, tagOf.get(s.path) || ''));
+        }
+      }
+    }
+  } else {
+    const tree = buildTree(S.tree.dirs);
+    const walk = (node, depth) => {
+      const dateOf = ch => {
+        if (ch.date) return +ch.date;
+        const d = String(ch.name || '').replace(/\D/g, '');
+        return d.length >= 8 ? +d.slice(0, 8) : 0;
+      };
+      const keys = Object.keys(node.children).sort((a, b) => {
+        const da = dateOf(node.children[a]), db = dateOf(node.children[b]);
+        if (da !== db) return db - da;                    // 有日期的：新的在前
+        return String(node.children[a].name).localeCompare(String(node.children[b].name), 'zh');
+      });
+      for (const k of keys) {
+        const ch = node.children[k], samples = collect(ch);
+        box.appendChild(foldRow({key: ch.path, label: ch.name, depth, title: ch.path,
+          count: samples.length ? String(samples.length) : '', samples}));
+        if (!S.open.has(ch.path)) continue;
+        for (const s of [...ch.samples].sort(cmpSampleAsc)) if (hit(s)) box.appendChild(sampleRow(s));
+        walk(ch, depth + 1);
+      }
+    };
+    walk(tree, 0);
+    for (const s of [...tree.samples].sort(cmpSampleAsc)) if (hit(s)) box.appendChild(sampleRow(s));
+  }
+}
+
+function openLatestDayOnly() {
+  S.open = new Set();
+  if (!S.tree) return;
+  const newest = S.tree.dirs.filter(d => d.samples.length && d.date)
+    .sort((a, b) => b.date - a.date)[0];
+  if (!newest) return;
+  const y = Math.floor(newest.date / 10000), m = Math.floor(newest.date / 100) % 100;
+  S.open.add('Y' + y);
+  S.open.add(`M${y}-${m}`);
+  S.open.add('D' + newest.date);
+}
+
+/* ---------------- 分析 ---------------- */
+async function analyze(path, keepParams) {
+  $('#status').textContent = '解析中…';
+  try {
+    const prof = $('#pCalib').value || '';
+    const q = `/api/analysis?path=${encodeURIComponent(path)}` +
+      `&coef=${S.p.coef || 1000}&tol=${S.p.tol ?? 1.0}&min_area=${S.p.min_area ?? 100}` +
+      (prof ? `&profile=${prof}` : '');
+    const a = await api(q);
+    S.ana = a; S.cur = {path};
+    if (!keepParams) {
+      $('#pMass').value = a.defaults.mass_mg;
+      S.p.mass = +a.defaults.mass_mg;
+      localStorage.setItem('gc_mass', a.defaults.mass_mg);
+    }
+    showMassFlag(a);
+    $('#tName').textContent = a.sample;
+    const dm = /(20\d\d)[-_.\/]?([01]\d)[-_.\/]?([0-3]\d)/.exec(String(a.dir || ''));
+    const d0 = String(a.date || '').replace(/\D/g, '');
+    const dateStr = dm ? `${dm[1]}-${dm[2]}-${dm[3]}`
+      : (d0.length >= 8 ? `${d0.slice(0, 4)}-${d0.slice(4, 6)}-${d0.slice(6, 8)}` : (a.date || ''));
+    const tstr = hhmm(a.hm);
+    const dets = ['TCD', 'FID'].filter(f => a.channels.some(c => c.family === f));
+    const meta = [];
+    if (dateStr) meta.push(tstr ? dateStr + ' ' + tstr : dateStr);
+    if (a.defaults && a.defaults.mass_from_file) meta.push(+a.defaults.mass_mg + ' mg');
+    meta.push(...dets);
+    $('#tMeta').textContent = meta.join('  ·  ');
+    renderTable(); draw(); renderList();
+    $('#status').textContent = '就绪';
+  } catch (e) { $('#status').textContent = '失败：' + e.message; }
+}
+function showMassFlag(a) {
+  const d = a.defaults, fl = $('#massFlag'), bn = $('#banner');
+  if (d.mass_from_file) {
+    fl.textContent = '读自文件名 ' + d.mass_tag;
+    fl.className = 'flag ok';
+    if (d.mass_all && d.mass_all.length > 1) {
+      bn.style.display = 'block';
+      bn.innerHTML = `文件名里有多个 mg：<b>${d.mass_all.join(' / ')}</b>，取了第一个 <b>${d.mass_tag}</b>。看一眼是不是这个用量。`;
+    } else bn.style.display = 'none';
+  } else {
+    fl.textContent = '⚠ 没读出来';
+    fl.className = 'flag';
+    bn.style.display = 'block';
+    bn.innerHTML = `⚠ 这个样品的文件名里没有 mg 用量，催化剂量按默认 <b>${d.mass_mg} mg</b> 计算 —— <b>请确认本次反应实际用了多少 mg 催化剂，并改上面的数字</b>。`;
+  }
+}
+
+/* ---------------- 换算 + 表格（产物为纵列） ---------------- */
+const CATOMS = {H2: 0, CH4: 1, CO: 1, C2H4: 2, C2H6: 2, C2H2: 2};
+const ELECTRONS = {H2: 2, CH4: 8, CO: 2, C2H4: 12, C2H6: 14, C2H2: 10};
+
+function calcAll() {
+  const out = {prods: [], area: {}, areaSrc: {}, areaFile: {}, sel: {}, selC: {}, selE: {}, ug: {}, rate: {}};
+  if (!S.ana) return out;
+  const Ks = S.ana.calib.K;
+  const nmass = (S.p.mass || 0) / 1000;      // mg -> g
+  const ns = {};
+  let tot = 0, totC = 0, totE = 0;
+  for (const p of S.ana.products) {
+    out.prods.push(p.name);
+    if (!p.peak) {
+      out.area[p.name] = null; out.areaSrc[p.name] = ''; ns[p.name] = null;
+      out.sel[p.name] = null; out.selC[p.name] = null; out.selE[p.name] = null;
+      out.ug[p.name] = null; out.rate[p.name] = null;
+      continue;
+    }
+    out.area[p.name] = p.peak.area_disp;
+    out.areaSrc[p.name] = p.peak.area_src || '';
+    out.areaFile[p.name] = p.peak.area_file;
+    const K = Ks[p.name];
+    const n = K ? (S.p.vhs / S.p.vinj) * (p.peak.area_disp / K) : null;
+    ns[p.name] = n;
+    if (n) {
+      tot += n;
+      totC += n * (CATOMS[p.name] || 0);      // 碳加权：C1 算 1 个 C，C2 算 2 个 C
+      totE += n * (ELECTRONS[p.name] || 0);   // 电子加权：CO 2e、CH4 8e、C2H4 12e、C2H2 10e…
+    }
+  }
+  for (const name of out.prods) {
+    const n = ns[name], nc = CATOMS[name] || 0, ne = ELECTRONS[name] || 0;
+    out.sel[name] = (n && tot) ? n / tot * 100 : null;
+    out.selC[name] = (n && totC && nc) ? n * nc / totC * 100 : null;
+    out.selE[name] = (n && totE && ne) ? n * ne / totE * 100 : null;
+    out.ug[name] = (n && nmass) ? n / nmass : null;
+    out.rate[name] = (out.ug[name] !== null && S.p.time) ? out.ug[name] / S.p.time : null;
+  }
+  out.totUg = Object.values(out.ug).filter(v => v !== null).reduce((a, b) => a + b, 0);
+  return out;
+}
+function renderTable() {
+  const tb = $('#ptab tbody'), th = $('#ptab thead');
+  if (!S.ana) { th.innerHTML = ''; tb.innerHTML = ''; return; }
+  const res = calcAll();
+  th.innerHTML = '<tr><th class="l">产物</th><th>峰面积<br><span class="hint">fA·s（软件口径）</span></th>' +
+    '<th>产量 / (μmol·g⁻¹)</th><th>产率 / (μmol·g⁻¹·h⁻¹)</th>' +
+    '<th>选择性 / %<br><span class="hint">摩尔占比</span></th>' +
+    '<th>碳选择性 / %<br><span class="hint">C 加权</span></th>' +
+    '<th>电子选择性 / %<br><span class="hint">e 加权</span></th></tr>';
+  tb.innerHTML = '';
+  const has = v => v !== null && v !== undefined;
+  let sA = 0, sU = 0, sR = 0, anyA = false, anyU = false;
+  for (const p of res.prods) {
+    const tr = document.createElement('tr');
+    if (!has(res.sel[p])) tr.className = 'miss';
+    if (has(res.area[p])) { sA += res.area[p]; anyA = true; }
+    if (has(res.ug[p])) { sU += res.ug[p]; sR += (res.rate[p] || 0); anyU = true; }
+    tr.innerHTML = `<td class="l"><span class="sw" style="background:${PALETTE[p] || 'var(--dim)'}"></span><b>${p}</b></td>
+      <td title="${res.areaSrc[p] === 'int'
+        ? '峰面积(fA·s)：按你在软件里定好的积分起止点做积分得到（与软件「峰面积」列一致）'
+        : (res.areaSrc[p] === 'conc' ? '峰面积(fA·s)：该峰没有起止点，退回用 含量÷校正因子'
+           : '峰面积(fA·s)：估算值')}">${has(res.area[p])
+      ? `${fmt(res.area[p], 1)}${res.areaSrc[p] === 'coef' || res.areaSrc[p] === 'conc' ? '≈' : ''}`
+      : '—'}</td>
+      <td>${has(res.ug[p]) ? sci(res.ug[p]) : '—'}</td>
+      <td>${has(res.rate[p]) ? sci(res.rate[p]) : '—'}</td>
+      <td>${has(res.sel[p]) ? fmt(res.sel[p], 2) : '—'}</td>
+      <td>${has(res.selC[p]) ? fmt(res.selC[p], 2) : '—'}</td>
+      <td>${has(res.selE[p]) ? fmt(res.selE[p], 2) : '—'}</td>`;
+    tb.appendChild(tr);
+  }
+  const tr = document.createElement('tr');
+  tr.className = 'tot';
+  tr.innerHTML = `<td class="l">合计</td><td>${anyA ? fmt(sA, 1) : '—'}</td>
+    <td>${anyU ? sci(sU) : '—'}</td><td>${anyU ? sci(sR) : '—'}</td>
+    <td>100.0</td><td>100.0</td><td>100.0</td>`;
+  tb.appendChild(tr);
+}
+
+/* ---------------- 色谱图：左段 TCD（0–2.8 min）+ 右段 FID（2.8 min 后）拼成一条完整曲线 ---------------- */
+const cv = $('#cv'), ctx = cv.getContext('2d');
+function resize() {
+  const r = cv.parentElement.getBoundingClientRect();
+  const dpr = window.devicePixelRatio || 1;
+  cv.width = Math.round(r.width * dpr); cv.height = Math.round(r.height * dpr);
+  cv.style.width = r.width + 'px'; cv.style.height = r.height + 'px';
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  draw();
+}
+function draw() {
+  const W = cv.clientWidth, H = cv.clientHeight;
+  ctx.clearRect(0, 0, W, H);
+  if (!S.ana) return;
+  const chans = S.ana.channels;
+  const tcd = chans.find(c => c.family === 'TCD');
+  const fid = chans.find(c => c.family === 'FID');
+  const padL = 46, padR = 16, axisH = 32, top = 8, bot = H - axisH;
+  const SW = 2.8;                                   // 切阀：左段 TCD，右段 FID
+  const xmax = Math.max(fid ? fid.run_min : 13, 5);
+  const X = t => padL + (t / xmax) * (W - padL - padR);
+  ctx.font = '11px Consolas,monospace';
+
+  // 切阀分界
+  ctx.strokeStyle = THEME.c.grid; ctx.setLineDash([2, 4]); ctx.beginPath();
+  ctx.moveTo(X(SW), top); ctx.lineTo(X(SW), bot); ctx.stroke(); ctx.setLineDash([]);
+
+  // 软件标定出峰位置
+  for (const p of S.ana.products) {
+    if (!p.rt) continue;
+    const x = X(p.rt);
+    ctx.strokeStyle = (PALETTE[p.name] || THEME.c.dim) + '44'; ctx.setLineDash([3, 3]);
+    ctx.beginPath(); ctx.moveTo(x, top); ctx.lineTo(x, bot); ctx.stroke(); ctx.setLineDash([]);
+  }
+
+  // 峰底色
+  for (const ch of chans) {
+    for (const p of S.ana.peaks) {
+      if (p.channel !== ch.channel) continue;
+      const a = X(p.start * ch.dt / 60), b = X(p.end * ch.dt / 60);
+      const isProd = S.ana.calib.products.includes(p.name);
+      ctx.fillStyle = isProd ? ((PALETTE[p.name] || THEME.c.accent) + '26') : 'rgba(150,155,165,.12)';
+      ctx.fillRect(Math.max(a, padL), top, Math.max(1.5, Math.min(b, W - padR) - Math.max(a, padL)), bot - top);
+    }
+  }
+
+  // 曲线：TCD 走 0–2.8 min，FID 走 2.8 min 之后；各自按自身幅度归一，拼成一条完整色谱
+  const norm = ch => {
+    let lo = Infinity, hi = -Infinity;
+    for (const v of ch.trace) { if (v < lo) lo = v; if (v > hi) hi = v; }
+    return [lo, (hi - lo) || 1];
+  };
+  const trace = (ch, t0, t1, color) => {
+    if (!ch) return;
+    const [lo, span] = norm(ch), tr = ch.trace, step = ch.step || 1;
+    ctx.save(); ctx.beginPath(); ctx.rect(padL, top, W - padL - padR, bot - top); ctx.clip();
+    ctx.strokeStyle = color; ctx.lineWidth = 1; ctx.beginPath();
+    let st = false;
+    for (let i = 0; i < tr.length; i++) {
+      const t = i * step * ch.dt / 60;
+      if (t < t0 || t > t1) continue;
+      const x = X(t), y = bot - (tr[i] - lo) / span * (bot - top - 2);
+      if (!st) { ctx.moveTo(x, y); st = true; } else ctx.lineTo(x, y);
+    }
+    ctx.stroke(); ctx.restore();
+  };
+  trace(fid, SW, xmax, THEME.c.fid);
+
+  // 断点处接起来：TCD 段的基线落在 FID 曲线在切阀点的位置上（以 FID 为基线）
+  if (tcd && fid) {
+    const [flo, fspan] = norm(fid);
+    const fi = i => fid.trace[Math.min(fid.trace.length - 1, Math.max(0, i))];
+    const tSw = SW * 60 / (fid.dt * (fid.step || 1));
+    const yFidSw = bot - (fi(Math.round(tSw)) - flo) / fspan * (bot - top - 2);
+    const [tlo, tspan] = norm(tcd);
+    const tj = Math.round(SW * 60 / (tcd.dt * (tcd.step || 1)));
+    const tcdSw = tcd.trace[Math.min(tcd.trace.length - 1, tj)] || tlo;
+    // 以 FID 在切阀点的 y 为锚：TCD 段最后一个点必须正好落在这里，两段才真的接上
+    let mdev = 0;
+    for (let i = 0; i < tcd.trace.length; i++) {
+      const t = i * (tcd.step || 1) * tcd.dt / 60;
+      if (t >= 0 && t <= SW) mdev = Math.max(mdev, tcd.trace[i] - tcdSw);
+    }
+    const room = Math.max(23, yFidSw - top - 10);
+    const hgt = Math.min(room, mdev > 1e-9 ? room * tspan / mdev : room);
+    ctx.save(); ctx.beginPath(); ctx.rect(padL, top, W - padL - padR, bot - top); ctx.clip();
+    ctx.strokeStyle = THEME.c.tcd; ctx.lineWidth = 1; ctx.beginPath();
+    let st = false;
+    for (let i = 0; i < tcd.trace.length; i++) {
+      const t = i * (tcd.step || 1) * tcd.dt / 60;
+      if (t < 0 || t > SW) continue;
+      const x = X(t);
+      const y = yFidSw - (tcd.trace[i] - tcdSw) / tspan * hgt;
+      if (!st) { ctx.moveTo(x, y); st = true; } else ctx.lineTo(x, y);
+    }
+    ctx.stroke();
+    // 接点小圆点（证明两段在此处相连）
+    ctx.fillStyle = THEME.c.seam;
+    ctx.beginPath(); ctx.arc(X(SW), yFidSw, 2.2, 0, Math.PI * 2); ctx.fill();
+    ctx.restore();
+  }
+
+  // 峰名（对上的写产物名，没对上的写 RT）
+  for (const ch of chans) {
+    for (const p of S.ana.peaks) {
+      if (p.channel !== ch.channel) continue;
+      const isProd = S.ana.calib.products.includes(p.name);
+      const a = X(p.start * ch.dt / 60), b = X(p.end * ch.dt / 60);
+      const label = isProd ? p.name : p.rt.toFixed(2);
+      ctx.fillStyle = isProd ? (PALETTE[p.name] || THEME.c.accent) : THEME.c.bad;
+      ctx.fillText(label, Math.max(a, padL) + 1, b - a > 26 ? top + 11 : top - 1);
+    }
+  }
+
+  // 检测器标注：每段顶部一条同色细线（覆盖该段的完整时间范围），名字写在各自左上角
+  ctx.font = 'bold 11px Consolas,monospace';
+  const band = (x0, x1, name, color) => {
+    if (x1 - x0 < 8) return;
+    ctx.strokeStyle = color; ctx.lineWidth = 2; ctx.beginPath();
+    ctx.moveTo(x0, top + 1); ctx.lineTo(x1, top + 1); ctx.stroke();
+    ctx.fillStyle = color; ctx.fillText(name, x0 + 3, top + 14);
+  };
+  if (tcd) band(padL, X(SW) - 3, 'TCD', THEME.c.tcd);
+  if (fid) band(X(SW) + 3, W - padR, 'FID', THEME.c.fid);
+  ctx.font = '11px Consolas,monospace';
+
+  // 横轴：一条时间轴贯穿首尾
+  ctx.strokeStyle = THEME.c.axis;
+  ctx.beginPath(); ctx.moveTo(padL, bot); ctx.lineTo(W - padR, bot); ctx.stroke();
+  ctx.fillStyle = THEME.c.axisink; ctx.font = '10px Consolas,monospace';
+  for (let t = 0; t <= xmax; t += 2) {
+    const x = X(t);
+    ctx.beginPath(); ctx.moveTo(x, bot); ctx.lineTo(x, bot - 3); ctx.stroke();
+    ctx.fillText(t.toFixed(0), x - 4, bot - 5);
+  }
+  // 轴下标注各产物软件认为的出峰位置
+  ctx.font = '11px Consolas,monospace';
+  let ci = 0;
+  for (const p of S.ana.products) {
+    if (!p.rt) continue;
+    const label = `${p.name} ${p.rt.toFixed(2)}`;
+    const w = ctx.measureText(label).width;
+    const x = Math.max(padL, Math.min(X(p.rt) - w / 2, W - padR - w));
+    ctx.fillStyle = PALETTE[p.name] || THEME.c.dim;
+    ctx.fillText(label, x, bot + 13 + (ci++ % 2) * 11);
+  }
+  ctx.fillStyle = THEME.c.axisink;
+  ctx.fillText('min', W - padR - 20, bot + 24);
+}
+
+/* ---------------- 标定表 ---------------- */
+function fillCalibSelect() {
+  const sel = $('#pCalib'), keep = sel.value;
+  const profs = (CAL && CAL.profiles) || {};
+  sel.innerHTML = '<option value="">自动（默认 2mg）</option>' +
+    Object.entries(profs).map(([k, v]) => `<option value="${k}">${v.name || k}</option>`).join('');
+  sel.value = keep || '';
+}
+function renderKGrid(prof) {
+  if (!CAL) return;
+  const p = CAL.profiles[prof] || Object.values(CAL.profiles)[0];
+  if (!p) return;
+  $('#calibHint').innerHTML = `当前：<b>${p.name}</b>` +
+    (CAL.default === prof ? ' <span style="color:var(--ok)">★默认</span>' : '') +
+    (p.mass_g ? `　催化剂量 ${+(p.mass_g * 1000).toFixed(3)} mg` : '') +
+    '　K 全项目共用一套' + (p.source ? `　<span title="${p.source}" style="color:var(--dim)">（来源）</span>` : '');
+  const grid = $('#kGrid'); grid.innerHTML = '';
+  for (const prod of (CAL.products || [])) {
+    const lab = document.createElement('label');
+    lab.innerHTML = `${prod} <input type="number" step="1" data-prod="${prod}" value="${p.K[prod] ?? ''}">`;
+    grid.appendChild(lab);
+  }
+}
+async function saveK() {
+  if (!CAL) return;
+  const prof = $('#pCalib').value || CAL.default;
+  const K = {};
+  document.querySelectorAll('#kGrid input').forEach(i => { if (i.value !== '') K[i.dataset.prod] = +i.value; });
+  try {
+    await api('/api/calib', {method: 'POST', headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({profiles: {[prof]: {K, name: (CAL.profiles[prof] || {}).name || prof}}})});
+    CAL = await api('/api/calib');
+    fillCalibSelect(); renderKGrid(prof);
+    $('#kMsg').textContent = '已保存';
+    setTimeout(() => $('#kMsg').textContent = '', 2000);
+    if (S.cur) analyze(S.cur.path, true);
+  } catch (e) { $('#kMsg').textContent = '保存失败：' + e.message; }
+}
+
+/* ---------------- 导出 ---------------- */
+function exportParams() {
+  return {'进样体积/mL': S.p.vinj, '顶空体积/mL': S.p.vhs, '反应时间/h': S.p.time,
+    '面积系数': S.p.coef, 'RT容差/min': S.p.tol, '最小面积': S.p.min_area,
+    '催化剂预设': $('#pCalib').value || '自动'};
+}
+$('#btnExportOne').onclick = async () => {
+  if (!S.ana) return;
+  const res = calcAll();
+  const row = {sample: S.ana.sample, files: S.ana.channels.map(c => c.fname).join(' + '),
+    mass: (S.p.mass || 0) / 1000, time: S.p.time, vhs: S.p.vhs, vinj: S.p.vinj,
+    by_product: {}, peaks: S.ana.peaks};
+  for (const p of S.ana.products) {
+    const i = res.prods.indexOf(p.name);
+    if (res.sel[p.name] === null || res.sel[p.name] === undefined) continue;
+    row.by_product[p.name] = {sel: res.sel[p.name], selC: res.selC[p.name],
+      umol_g: res.ug[p.name], rate: res.rate[p.name]};
+  }
+  const r = await api('/api/export', {method: 'POST', headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify({rows: [row], products: S.ana.calib.products,
+      name: 'GC换算_' + S.ana.sample.replace(/[\\/:*?"<>|]/g, '_'), params: exportParams()})});
+  $('#status').textContent = '已导出：' + r.path;
+};
+$('#btnExp').onclick = enterSelMode;
+$('#btnExpCancel').onclick = exitSelMode;
+$('#btnExpGo').onclick = doExport;
+$('#btnSelAll').onclick = () => {
+  if (S.tree) S.tree.dirs.forEach(d => d.samples.forEach(s => S.sel.add(s.path)));
+  updateSelBar(); renderList();
+};
+$('#btnSelNone').onclick = () => { S.sel.clear(); updateSelBar(); renderList(); };
+
+function enterSelMode() {
+  S.selMode = true;
+  $('#selBar').style.display = 'flex';
+  updateSelBar(); renderList();
+  $('#status').textContent = '勾选要导出的样品 —— 也可以点年 / 月 / 日 / 文件夹整组勾选';
+}
+function exitSelMode() {
+  S.selMode = false; S.sel.clear();
+  $('#selBar').style.display = 'none';
+  updateSelBar(); renderList();
+}
+
+async function doExport() {
+  const useSel = S.sel.size > 0;
+  const paths = useSel ? [...S.sel] : null;
+  const fmt = $('#fmt').value || 'xlsx';
+  $('#status').textContent = useSel ? `计算 ${paths.length} 个样品…` : '计算全部样品…';
+  $('#prog').style.width = '35%';
+  try {
+    const j = await api('/api/batch', {method: 'POST', headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({root: $('#root').value.trim(), paths,
+        params: {time: S.p.time, vinj: S.p.vinj, vhs: S.p.vhs,
+                 coef: S.p.coef, tol: S.p.tol, min_area: S.p.min_area}})});
+    $('#prog').style.width = '75%';
+    if (!j.rows.length) { $('#status').textContent = '没有可导出的样品'; return; }
+    const now = new Date(), p2 = n => String(n).padStart(2, '0');
+    const stamp = `${now.getFullYear()}${p2(now.getMonth() + 1)}${p2(now.getDate())}` +
+      `_${p2(now.getHours())}${p2(now.getMinutes())}`;
+    const name = `gc9790_${useSel ? 'sel' + paths.length : 'all'}_${stamp}`;
+    const resp = await fetch('/api/export', {method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({rows: j.rows, products: (S.ana ? S.ana.calib.products : undefined),
+        name, format: fmt, params: exportParams()})});
+    if (!resp.ok) throw new Error('HTTP ' + resp.status);
+    const blob = await resp.blob();
+    const m = /filename="([^"]+)"/.exec(resp.headers.get('Content-Disposition') || '');
+    const fn = m ? m[1] : (name + '.' + fmt);
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url; a.download = fn;
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 5000);
+    $('#prog').style.width = '100%';
+    const msg = `${j.count} 个样品` + (j.skipped.length ? `（跳过 ${j.skipped.length}）` : '') +
+      ` → 已下载 ${fn}`;
+    exitSelMode();
+    $('#status').textContent = msg;
+  } catch (e) { $('#status').textContent = '导出失败：' + e.message; }
+  setTimeout(() => $('#prog').style.width = '0', 1000);
+}
+
+/* ---------------- 拖拽 ---------------- */
+let depth = 0;
+window.addEventListener('dragenter', e => { e.preventDefault(); depth++; $('#drop').style.display = 'flex'; });
+window.addEventListener('dragover', e => e.preventDefault());
+window.addEventListener('dragleave', () => { if (--depth <= 0) { depth = 0; $('#drop').style.display = 'none'; } });
+window.addEventListener('drop', async e => {
+  e.preventDefault(); depth = 0; $('#drop').style.display = 'none';
+  const names = [...e.dataTransfer.files].map(f => f.name).filter(n => n.toLowerCase().endsWith('.src'));
+  if (!names.length) { $('#status').textContent = '不是 .src 文件'; return; }
+  try {
+    const j = await api('/api/resolve', {method: 'POST', headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({names, root: $('#root').value.trim()})});
+    if (!j.files.length) { $('#status').textContent = '扫描目录里找不到同名文件'; return; }
+    await analyze(j.files[0].path);
+  } catch (err) { $('#status').textContent = '失败：' + err.message; }
+});
+
+/* ---------------- 启动 ---------------- */
+window.addEventListener('resize', resize);
+(async function init() {
+  bindParams();
+  try {
+    CAL = await api('/api/calib');
+    fillCalibSelect();
+    renderKGrid(CAL.default);
+    $('#status').textContent = CAL.ok ? '标定表已读' : ('标定表失败：' + CAL.note);
+  } catch (e) { }
+  $('#root').value = localStorage.getItem('gc_root') || (CAL && CAL.root_default) || '';
+  $('#root').onchange = () => localStorage.setItem('gc_root', $('#root').value);
+  $('#btnScan').onclick = scan;
+  $('#filter').oninput = () => { S.q = $('#filter').value.trim(); renderList(); };
+  $('#tabRecent').onclick = () => {
+    S.tab = 'recent'; openLatestDayOnly();
+    $('#tabRecent').classList.add('on'); $('#tabTree').classList.remove('on'); renderList();
+  };
+  $('#tabTree').onclick = () => { S.tab = 'tree'; S.open = new Set();
+    $('#tabTree').classList.add('on'); $('#tabRecent').classList.remove('on'); renderList(); };
+  
+/* ---------------- 首次运行：标准曲线导入 ---------------- */
+function checkCalibSetup() {
+  const need = !(CAL && CAL.configured);
+  const el = $('#calibSetup');
+  if (el) el.style.display = need ? 'block' : 'none';
+}
+if ($('#btnCalibPaste')) {
+  $('#btnCalibPaste').onclick = () => {
+    const box = $('#calibPaste');
+    box.style.display = box.style.display === 'block' ? 'none' : 'block';
+    if (box.style.display === 'block') $('#calibJson').focus();
+  };
+  $('#btnCalibManual').onclick = () => {
+    const adv = $('#adv');
+    if (adv) adv.style.display = 'block';
+  };
+  $('#btnCalibSave').onclick = async () => {
+    const txt = $('#calibJson').value.trim();
+    $('#calibMsg').textContent = '保存中…';
+    try {
+      await api('/api/import_calib', {method: 'POST', headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({text: txt})});
+      CAL = await api('/api/calib');
+      fillCalibSelect();
+      renderKGrid($('#pCalib').value || CAL.default);
+      checkCalibSetup();
+      $('#calibMsg').textContent = '已保存 ✓';
+      if (S.cur) analyze(S.cur.path, true);
+    } catch (e) {
+      $('#calibMsg').textContent = '失败：' + e.message;
+    }
+  };
+}
+$('#btnAdv').onclick = () => {
+    const a = $('#adv');
+    a.style.display = a.style.display === 'block' ? 'none' : 'block';
+    renderKGrid($('#pCalib').value || (CAL && CAL.default));
+  };
+  $('#btnSaveK').onclick = saveK;
+  $('#pCalib').onchange = () => {
+    const k2 = $('#pCalib').value || (CAL && CAL.default);
+    renderKGrid(k2);
+    const pr = (CAL.profiles || {})[k2];       // 选预设顺带把催化剂量填上
+    if (pr && pr.mass_g) $('#pMass').value = +(pr.mass_g * 1000).toFixed(3);
+    if (S.cur) analyze(S.cur.path, true);
+  };
+  $('#theme').onchange = e => { localStorage.setItem('gc_theme', e.target.value); applyTheme(); };
+  applyTheme();
+  resize(); scan();
+})();
+</script>
+</body>
+</html>
