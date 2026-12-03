@@ -98,8 +98,19 @@ GC9790Plus换算器.bat
 ## 7. 引用与免责
 
 ### 引用
-如果这个工具对你的研究有帮助，**请引用本仓库**（GitHub 页面右侧 "Cite this repository"，
-或直接引用 `CITATION.cff` 里的信息）。这会是我继续维护它的主要动力。
+
+如果这个工具对你的研究有帮助，请引用本仓库（GitHub 页面右侧 **"Cite this repository"** 可直接导出 APA / BibTeX）。
+
+```bibtex
+@software{Tan_Fuli_GC_Calculator_2026,
+  author       = {Tan, Yu-Xuan},
+  title        = {Fuli-GC-Calculator: GC9790Plus 峰解析与换算工具},
+  year         = {2026},
+  version      = {v0.1.0},
+  url          = {https://github.com/Nick-Smile/Fuli-GC-Calculator},
+  orcid        = {https://orcid.org/0009-0007-3951-813X}
+}
+```
 
 ### 免责声明
 本工具按 **MIT 许可**「按原样」提供，不附带任何明示或暗示的担保。

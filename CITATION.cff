@@ -3,7 +3,9 @@ message: "如果这个工具对你的研究有帮助，请引用本仓库。"
 title: "GC9790Plus 峰解析与换算工具"
 abstract: "福立 GC9790Plus 色谱数据的峰解析与换算工具：读取仪器 .src 文件中的峰表，按用户已积分好的峰换算产物 / 产率 / 选择性。"
 authors:
-  - family-names: "Nick-Smile"
+  - family-names: "Tan"
+    given-names: "Yu-Xuan"
+    orcid: "https://orcid.org/0009-0007-3951-813X"
 version: 0.1.0
 date-released: 2026-12-03
 repository-code: "https://github.com/Nick-Smile/Fuli-GC-Calculator"
@@ -13,3 +15,4 @@ keywords:
   - GC9790Plus
   - CO2 reduction
   - selectivity
+  - chromatography data analysis
