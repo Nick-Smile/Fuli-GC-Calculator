@@ -10,6 +10,9 @@
 API
   GET  /                     前端页面
   GET  /api/calib            离线计算表：进样体积/顶空体积/催化剂量 + 每个产物的 K
+  GET  /calc                 TCD 手算页面（不读 .src，按峰面积直接换算）
+  GET  /api/tcd_calc         TCD 手算参数（体积/时间/质量 + 每行产物 K、电子数、溶解系数）
+  POST /api/tcd_calc         {config} -> 保存手算参数
   GET  /api/files?root=...   扫描目录（含配对键）
   GET  /api/analysis?path=   单样品分析（自动带出配对通道）
   POST /api/resolve          拖进来的文件名 -> 绝对路径
@@ -20,6 +23,7 @@ import json
 import os
 import re
 import shutil
+import socket
 import sys
 import tempfile
 import threading
@@ -322,6 +326,80 @@ def save_calib(body):
         json.dump(data, f, ensure_ascii=False, indent=2)
     _CAL = None
     return load_calib()
+
+
+# ---------------- TCD 手算模式（不读 .src，只按峰面积换算） ----------------
+# 与双通道的 K 同一个口径：软件面积 ÷ K = 进样体积里的 μmol
+TCD_CALC_JSON = os.path.join(CFG_DIR, 'tcd_calc.json')
+TCD_DEFAULT = {
+    'version': 1, 'vinj': 0.1, 'vcell': 70.0, 'vadded': 3.0,
+    'timeh': 3.0, 'mass': 2.0, 'dissolve': False,
+    'products': [
+        {'name': 'H2', 'area': 0.0, 'K': 0.0, 'e': 2.0, 'kh': 0.019},   # 25 °C 纯水 液/气
+        {'name': 'O2', 'area': 0.0, 'K': 0.0, 'e': 4.0, 'kh': 0.030},
+        {'name': 'N2', 'area': 0.0, 'K': 0.0, 'e': 0.0, 'kh': 0.015},
+    ],
+}
+
+
+def _as_float(v, d=0.0):
+    try:
+        return float(v)
+    except Exception:
+        return d
+
+
+def load_tcd_calc():
+    """TCD 手算参数：体积/时间/质量 + 每行产物的 K、电子数、溶解系数"""
+    cfg = json.loads(json.dumps(TCD_DEFAULT))          # 深拷贝
+    if os.path.exists(TCD_CALC_JSON):
+        try:
+            with open(TCD_CALC_JSON, encoding='utf-8') as f:
+                saved = json.load(f)
+            for k in ('vinj', 'vcell', 'vadded', 'timeh', 'mass'):
+                if saved.get(k) is not None:
+                    cfg[k] = _as_float(saved[k], cfg[k])
+            cfg['dissolve'] = bool(saved.get('dissolve'))
+            prods = saved.get('products')
+            if isinstance(prods, list) and prods:
+                cfg['products'] = [{'name': str(p.get('name') or ''),
+                                    'area': _as_float(p.get('area')),
+                                    'K': _as_float(p.get('K')),
+                                    'e': _as_float(p.get('e')),
+                                    'kh': _as_float(p.get('kh'))}
+                                   for p in prods if isinstance(p, dict)]
+        except Exception as e:
+            cfg['note'] = '配置文件读取失败 %s: %s' % (type(e).__name__, e)
+    cfg['ok'] = True
+    return cfg
+
+
+def save_tcd_calc(body):
+    cfg = load_tcd_calc()
+    cfg.pop('note', None)
+    src = body if isinstance(body, dict) else {}
+    for k in ('vinj', 'vcell', 'vadded', 'timeh', 'mass'):
+        if src.get(k) is not None:
+            cfg[k] = _as_float(src[k], cfg[k])
+    if src.get('dissolve') is not None:
+        cfg['dissolve'] = bool(src['dissolve'])
+    prods = src.get('products')
+    if isinstance(prods, list):
+        clean = []
+        for p in prods[:40]:
+            if not isinstance(p, dict):
+                continue
+            clean.append({'name': str(p.get('name') or '')[:24],
+                          'area': _as_float(p.get('area')),
+                          'K': _as_float(p.get('K')),
+                          'e': _as_float(p.get('e')),
+                          'kh': _as_float(p.get('kh'))})
+        if clean:
+            cfg['products'] = clean
+    os.makedirs(os.path.dirname(TCD_CALC_JSON), exist_ok=True)
+    with open(TCD_CALC_JSON, 'w', encoding='utf-8') as f:
+        json.dump(cfg, f, ensure_ascii=False, indent=2)
+    return cfg
 
 
 def year_of(path):
@@ -824,6 +902,11 @@ class Handler(BaseHTTPRequestHandler):
             if u.path in ('/', '/index.html'):
                 with open(os.path.join(APP_RES, 'ui.html'), 'rb') as f:
                     return self._send(200, f.read(), 'text/html; charset=utf-8')
+            if u.path in ('/calc', '/calc.html'):
+                with open(os.path.join(APP_RES, 'calc.html'), 'rb') as f:
+                    return self._send(200, f.read(), 'text/html; charset=utf-8')
+            if u.path == '/api/tcd_calc':
+                return self._send(200, dict(ok=True, config=load_tcd_calc()))
             if u.path.startswith('/docs/'):
                 name = unquote(u.path[len('/docs/'):]).replace('..', '').strip()
                 fp = os.path.join(DOCS_DIR, name)
@@ -910,6 +993,8 @@ class Handler(BaseHTTPRequestHandler):
                     return self._send(500, dict(error='写入失败：%s' % e))
                 _CAL = None
                 return self._send(200, load_calib())
+            if u.path == '/api/tcd_calc':
+                return self._send(200, dict(ok=True, config=save_tcd_calc(body.get('config') or body)))
             if u.path == '/api/calib':
                 return self._send(200, save_calib(body))
             if u.path == '/api/batch':
@@ -942,9 +1027,25 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(500, dict(error=f'{type(e).__name__}: {e}'))
 
 
+def _port_busy(p):
+    """端口上是否已经有程序在监听。
+
+    Windows 上 SO_REUSEADDR 允许两个进程绑同一个端口（会互相抢连接），
+    所以不能只靠 bind 是否抛 OSError 判断「端口被占」。
+    """
+    s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    s.settimeout(0.25)
+    try:
+        return s.connect_ex(('127.0.0.1', p)) == 0
+    finally:
+        s.close()
+
+
 def make_server(preferred=PORT, tries=12):
     """从 preferred 开始找空闲端口（被占就 +1）"""
     for p in range(preferred, preferred + tries):
+        if _port_busy(p):
+            continue
         try:
             return ThreadingHTTPServer(('127.0.0.1', p), Handler), p
         except OSError:

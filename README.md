@@ -17,6 +17,7 @@
 - 按你的 K 值把峰面积换算成 μmol / μmol·g⁻¹ / μmol·g⁻¹·h⁻¹
 - 三种选择性：摩尔选择性、碳选择性、电子选择性
 - 批量导出（Excel 多 sheet / 长表 CSV，pandas / Origin / R 直接读）
+- **TCD 计算器**：不读文件，直接把仪器软件里的峰面积填进去，按 K 换算（体积、溶解态、选择性）
 
 ---
 
@@ -25,7 +26,7 @@
 | 项 | 要求 |
 |---|---|
 | 系统 | Windows 10 / 11（x64） |
-| Python | 3.10+（Release 里的「便携版」不需要装 Python） |
+| Python | 3.10+ |
 | 依赖 | 仅 `openpyxl` |
 
 ```bash
@@ -54,7 +55,7 @@ python app/main.py          # 或双击 GC9790Plus换算器.bat
 
 ---
 
-## 4. 换算口径
+## 4. 计算方法
 
 | 量 | 公式 |
 |---|---|
@@ -74,10 +75,26 @@ python app/main.py          # 或双击 GC9790Plus换算器.bat
 
 ---
 
-## 5. 目录结构
+## 5. TCD 计算器（不读文件）
+
+主界面顶栏点「TCD 计算器」，或在浏览器打开 `http://127.0.0.1:8756/calc`。
+适合手里只有峰面积、没有 `.src` 的情况（例如从别人的谱图软件里抄数）。
+
+- 填峰面积和 K，`n(μmol) = (面积 ÷ K) ÷ 进样体积 × (顶空体积 + 溶解系数 × 加入体积)`
+- 顶空体积 = 反应池体积 − 加入体积，填前两项就自动算
+- 勾「计入溶解态」时把溶于液体的部分也加上；25 °C 纯水溶解系数 H₂ 0.019、O₂ 0.030、N₂ 0.015，每行都能改
+- 电子数按行填（H₂ 2e、O₂ 4e），电子选择性 = `n_i·e_i / Σ(n_j·e_j)`
+- 改动自动保存，可导出 CSV 或复制成表格粘进 Excel
+
+计算器的 K 和「标定表」里的 K 是同一个（面积 ÷ K = 进样体积里的 μmol），
+所以用同一套标定数据，两个页面的结果能对上。
+
+---
+
+## 6. 目录结构
 
 ```
-app/        main.py（入口）/ server.py（本地服务 + 换算）/ ui.html（界面）
+app/        main.py（入口）/ server.py（本地服务 + 换算）/ ui.html（峰解析界面）/ calc.html（TCD 计算器）
 scripts/    gc_src.py（.src 解析器）/ export_all.py（批量导出）/ validate_all.py（回归校验）
 docs/       标准曲线导入须知.md
 data/       calibration.example.json（模板；你自己的 calibration.json 不会进仓库）
@@ -86,16 +103,15 @@ GC9790Plus换算器.bat
 
 ---
 
-## 6. 常见问题
+## 7. 常见问题
 
 **产物显示「—」？** 那一针软件里没积分这个峰。本工具不补峰。
 **H2 一直空？** 检查 TCD 在 2.0–2.4 min 之间有没有峰；切阀后才出现的峰不算 H2。
 **面积和软件对不上？** 确认软件「峰面积」单位是 fA·s，再看「高级 → 面积换算系数」是否为 1000。
-**不装 Python 能用吗？** 用 Release 里的便携版压缩包，解压双击 exe。
 
 ---
 
-## 7. 引用与免责
+## 8. 引用与免责
 
 ### 引用
 
@@ -106,7 +122,7 @@ GC9790Plus换算器.bat
   author       = {Tan, Yu-Xuan},
   title        = {Fuli-GC-Calculator: GC9790Plus 峰解析与换算工具},
   year         = {2026},
-  version      = {v0.1.0},
+  version      = {v0.2.0},
   url          = {https://github.com/Nick-Smile/Fuli-GC-Calculator},
   orcid        = {https://orcid.org/0009-0007-3951-813X}
 }
@@ -120,6 +136,6 @@ GC9790Plus换算器.bat
 
 ---
 
-## 8. 许可
+## 9. 许可
 
 MIT License，见 [`LICENSE`](LICENSE)。

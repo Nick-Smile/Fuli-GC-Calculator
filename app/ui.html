@@ -3,6 +3,18 @@
 <head>
 <meta charset="utf-8">
 <title>GC9790Plus 峰解析与换算器</title>
+<script>
+/* 配色：默认跟随系统；选过浅色/深色就按选的来（记住上次） */
+(function () {
+  var m = 'system';
+  try { m = localStorage.getItem('gc_theme') || 'system'; } catch (e) { /* 忽略 */ }
+  if (m !== 'light' && m !== 'dark') m = 'system';
+  var sys = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
+  var dark = m === 'dark' || (m === 'system' && !!sys);
+  document.documentElement.setAttribute('data-theme', dark ? 'dark' : 'light');
+  document.documentElement.setAttribute('data-theme-mode', m);
+})();
+</script>
 <style>
   :root{
     --bg:#f6f7f9;--panel:#ffffff;--line:#e3e6ea;--ink:#1f2430;--muted:#7a828e;
@@ -102,6 +114,12 @@
   .prog{position:fixed;bottom:0;left:0;right:0;height:3px;background:var(--line)}
   .prog i{display:block;height:100%;width:0;background:var(--accent);transition:width .2s}
   #status{margin-left:auto;font-size:12px;color:var(--muted)}
+  a.btnlink{border:1px solid var(--line);background:var(--panel);border-radius:6px;padding:3px 10px;
+    text-decoration:none;color:var(--ink);white-space:nowrap;font-size:13px}
+  a.btnlink:hover{border-color:var(--accent);color:var(--accent)}
+  #theme{border:1px solid var(--line);border-radius:6px;padding:3px 6px;background:var(--panel);
+    color:var(--ink);cursor:pointer;font-size:12.5px}
+  #theme:hover{border-color:var(--accent)}
   /* 首次运行：标准曲线导入引导 */
   #calibSetup{display:none;padding:8px 12px;background:var(--banner);border-bottom:1px solid var(--bannerline);
     font-size:12.5px;color:var(--bannerink)}
@@ -155,10 +173,13 @@
   <button id="btnScan" class="primary">扫描</button>
   <input id="filter" type="text" placeholder="过滤 样品/文件夹…" style="width:150px">
   <button id="btnExp" class="primary">批量导出</button>
-  <select id="theme" title="界面主题：跟随系统 / 浅色 / 深色">
-    <option value="auto">跟随系统</option><option value="light">浅色</option><option value="dark">深色</option>
-  </select>
+  <a class="btnlink" href="/calc" target="_blank" title="不读文件，直接填峰面积算">TCD 计算器</a>
   <span id="status"></span>
+  <select id="theme" title="界面配色">
+    <option value="system">跟随系统</option>
+    <option value="light">浅色</option>
+    <option value="dark">深色</option>
+  </select>
 </header>
 <div id="calibSetup">
   <div class="row">
@@ -256,19 +277,33 @@ function refreshTheme() {
 }
 const PALETTE = new Proxy({}, {get: (_, k) => THEME.pal[String(k).toLowerCase()] || THEME.c.dim || '#888'});
 const mqDark = window.matchMedia('(prefers-color-scheme: dark)');
-function themeMode() { return localStorage.getItem('gc_theme') || 'auto'; }
+function themeMode() {
+  let m = 'system';
+  try { m = localStorage.getItem('gc_theme') || 'system'; } catch (e) { /* 忽略 */ }
+  return (m === 'light' || m === 'dark') ? m : 'system';
+}
 function applyTheme() {
   const m = themeMode();
-  const dark = (m === 'dark') || (m === 'auto' && mqDark.matches);
+  const dark = m === 'dark' || (m === 'system' && mqDark.matches);
   document.documentElement.setAttribute('data-theme', dark ? 'dark' : 'light');
-  const sel = document.getElementById('theme');
-  if (sel) sel.value = m;
+  document.documentElement.setAttribute('data-theme-mode', m);
+  const sel = $('#theme');
+  if (sel && sel.value !== m) sel.value = m;
   refreshTheme();
   if (typeof draw === 'function') draw();
 }
-const onScheme = () => { if (themeMode() === 'auto') applyTheme(); };
+const onScheme = () => { if (themeMode() === 'system') applyTheme(); };
 if (mqDark.addEventListener) mqDark.addEventListener('change', onScheme);
 else if (mqDark.addListener) mqDark.addListener(onScheme);
+function bindTheme() {
+  const sel = $('#theme');
+  if (!sel) return;
+  sel.value = themeMode();
+  sel.onchange = () => {
+    try { localStorage.setItem('gc_theme', sel.value); } catch (e) { /* 忽略 */ }
+    applyTheme();
+  };
+}
 
 async function api(path, opt) {
   const r = await fetch(path, opt);
@@ -570,7 +605,7 @@ function renderTable() {
   const tb = $('#ptab tbody'), th = $('#ptab thead');
   if (!S.ana) { th.innerHTML = ''; tb.innerHTML = ''; return; }
   const res = calcAll();
-  th.innerHTML = '<tr><th class="l">产物</th><th>峰面积<br><span class="hint">fA·s（软件口径）</span></th>' +
+  th.innerHTML = '<tr><th class="l">产物</th><th>峰面积<br><span class="hint">fA·s（和软件里一样）</span></th>' +
     '<th>产量 / (μmol·g⁻¹)</th><th>产率 / (μmol·g⁻¹·h⁻¹)</th>' +
     '<th>选择性 / %<br><span class="hint">摩尔占比</span></th>' +
     '<th>碳选择性 / %<br><span class="hint">C 加权</span></th>' +
@@ -961,7 +996,7 @@ $('#btnAdv').onclick = () => {
     if (pr && pr.mass_g) $('#pMass').value = +(pr.mass_g * 1000).toFixed(3);
     if (S.cur) analyze(S.cur.path, true);
   };
-  $('#theme').onchange = e => { localStorage.setItem('gc_theme', e.target.value); applyTheme(); };
+  bindTheme();
   applyTheme();
   resize(); scan();
 })();

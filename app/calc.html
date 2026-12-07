@@ -1,0 +1,521 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>TCD 计算器</title>
+<script>
+/* 配色：默认跟随系统；选过浅色/深色就按选的来（记住上次） */
+(function () {
+  var m = 'system';
+  try { m = localStorage.getItem('gc_theme') || 'system'; } catch (e) { /* 忽略 */ }
+  if (m !== 'light' && m !== 'dark') m = 'system';
+  var sys = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
+  var dark = m === 'dark' || (m === 'system' && !!sys);
+  document.documentElement.setAttribute('data-theme', dark ? 'dark' : 'light');
+  document.documentElement.setAttribute('data-theme-mode', m);
+})();
+</script>
+<style>
+  :root{
+    --bg:#f6f7f9;--panel:#ffffff;--line:#e3e6ea;--ink:#1f2430;--muted:#7a828e;
+    --accent:#2064c7;--accent2:#e8f0fb;--warn:#c0562b;--ok:#2f8f5b;
+    --head:#fafbfc;--hover:#f7f9fc;--rowline:#eef0f3;--label:#4a5361;--dim:#98a1ad;
+    --chip:#eef1f5;--chipink:#5b6472;--tcdchip:#f3ecfb;--tcdink:#6b4ba8;
+    --banner:#fdf3e3;--bannerline:#f0e2c8;--bannerink:#94560f;
+    color-scheme:light;
+  }
+  :root[data-theme="dark"]{
+    --bg:#1f1f1f;--panel:#252526;--line:#333333;--ink:#d4d4d4;--muted:#9d9d9d;
+    --accent:#4d9fff;--accent2:#2b3036;--warn:#e0a45f;--ok:#5fbf7f;
+    --head:#2d2d30;--hover:#2a2a2b;--rowline:#2b2b2b;--label:#c8c8c8;--dim:#8a8a8a;
+    --chip:#333333;--chipink:#c0c0c0;--tcdchip:#2b2436;--tcdink:#c0a6e8;
+    --banner:#2f2a1f;--bannerline:#463c28;--bannerink:#e0b878;
+    color-scheme:dark;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;font:13px/1.5 "Microsoft YaHei","Segoe UI",system-ui,sans-serif;color:var(--ink);background:var(--bg)}
+  header{display:flex;gap:10px;align-items:center;padding:8px 14px;background:var(--panel);
+         border-bottom:1px solid var(--line);flex-wrap:wrap;position:sticky;top:0;z-index:5}
+  header h1{font-size:14.5px;margin:0;font-weight:600}
+  .muted{color:var(--muted);font-size:12px}
+  .hint{color:var(--dim);font-size:10.5px;font-weight:400}
+  input,select,button{font:inherit;color:inherit}
+  input[type=text],input[type=number]{border:1px solid var(--line);border-radius:6px;padding:3px 7px;background:var(--panel)}
+  input[type=number]{width:104px;text-align:right}
+  input[readonly]{background:var(--head);color:var(--muted)}
+  button{border:1px solid var(--line);background:var(--panel);border-radius:6px;padding:3px 10px;cursor:pointer}
+  button:hover{border-color:var(--accent);color:var(--accent)}
+  button.primary{background:var(--accent);border-color:var(--accent);color:#fff}
+  button.primary:hover{filter:brightness(1.08);color:#fff}
+  button.mini{padding:1px 7px;font-size:11.5px}
+  a.btnlink{border:1px solid var(--line);background:var(--panel);border-radius:6px;padding:3px 10px;
+    text-decoration:none;color:var(--ink);white-space:nowrap}
+  a.btnlink:hover{border-color:var(--accent);color:var(--accent)}
+  #theme{margin-left:auto;border:1px solid var(--line);border-radius:6px;padding:3px 6px;
+    background:var(--panel);color:var(--ink);cursor:pointer;font-size:12.5px}
+  #theme:hover{border-color:var(--accent)}
+  #status{margin-left:auto;font-size:12px;color:var(--muted)}
+  main{padding:12px 14px 40px;max-width:1560px;margin:0 auto}
+  .card{background:var(--panel);border:1px solid var(--line);border-radius:9px;padding:10px 12px;margin-bottom:12px}
+  .ttl{display:flex;gap:10px;align-items:baseline;flex-wrap:wrap;margin-bottom:8px;font-weight:600;font-size:13.5px}
+  .grid{display:flex;gap:14px;flex-wrap:wrap;align-items:center}
+  .grid label{display:flex;gap:5px;align-items:center;font-size:12px;color:var(--label)}
+  .grid label.chk{color:var(--ink)}
+  .grid input[type=checkbox]{accent-color:var(--accent)}
+  .formula{margin-top:9px;padding:7px 10px;border:1px dashed var(--line);border-radius:6px;
+    font:12px Consolas,"Courier New",monospace;color:var(--muted);overflow-x:auto;white-space:nowrap}
+  .scroll{overflow-x:auto}
+  table{border-collapse:collapse;width:100%;font-size:12.5px;min-width:1120px}
+  th,td{border-bottom:1px solid var(--rowline);padding:5px 7px;text-align:right;white-space:nowrap}
+  th{background:var(--head);font-weight:600;color:var(--label);font-size:11.5px;line-height:1.35}
+  th.l,td.l{text-align:left}
+  tbody tr:hover td{background:var(--hover)}
+  tfoot td{border-top:2px solid var(--line);font-weight:600;background:var(--head)}
+  td input[type=text]{width:88px;text-align:left}
+  td input[type=number]{width:104px}
+  td input[type=number].area{width:118px}
+  td input[type=number].small{width:74px}
+  td.out{font-family:Consolas,"Courier New",monospace}
+  td.na{color:var(--dim)}
+  td.del{text-align:center}
+  td.del button{border:0;background:transparent;color:var(--dim);padding:0 4px;font-size:15px;line-height:1}
+  td.del button:hover{color:var(--warn)}
+  .warnline{display:none;margin-top:7px;padding:6px 10px;border-radius:6px;background:var(--banner);
+    border:1px solid var(--bannerline);color:var(--bannerink);font-size:12px}
+  .warnline b{color:var(--warn)}
+  .acts{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+  #msg{font-size:12px;color:var(--ok)}
+  #msg.err{color:var(--warn)}
+  .note{font-size:12px;color:var(--muted);line-height:1.65;margin-top:8px}
+  .note code{font:12px Consolas,"Courier New",monospace;background:var(--head);border:1px solid var(--line);
+    border-radius:4px;padding:0 4px}
+  @media (max-width:900px){
+    input[type=number],td input[type=number]{width:86px}
+  }
+</style>
+</head>
+<body>
+<header>
+  <h1>TCD 计算器</h1>
+  <span class="muted">不读文件，填峰面积就能算</span>
+  <a class="btnlink" href="/">← 峰解析</a>
+  <select id="theme" title="界面配色">
+    <option value="system">跟随系统</option>
+    <option value="light">浅色</option>
+    <option value="dark">深色</option>
+  </select>
+</header>
+
+<main>
+  <section class="card">
+    <div class="ttl">条件与体积</div>
+    <div class="grid">
+      <label>进样体积 <input id="vinj" type="number" step="0.01" min="0"> mL</label>
+      <label>反应池体积 <input id="vcell" type="number" step="0.1" min="0"> mL</label>
+      <label>加入体积 <input id="vadded" type="number" step="0.1" min="0"> mL</label>
+      <label>顶空体积 <input id="vhead" type="number" readonly> mL <span class="hint">= 池 − 加入</span></label>
+      <label>反应时间 <input id="timeh" type="number" step="0.1" min="0"> h</label>
+      <label>催化剂质量 <input id="mass" type="number" step="0.1" min="0"> mg</label>
+      <label class="chk"><input id="dissolve" type="checkbox"> 计入溶解态 <span class="hint">25 °C 默认值，可改</span></label>
+    </div>
+    <div class="formula">n(μmol) = (峰面积 ÷ K) ÷ 进样体积 × (顶空体积 + 溶解系数 × 加入体积)</div>
+    <div class="warnline" id="warn"></div>
+  </section>
+
+  <section class="card">
+    <div class="ttl">产物 <button id="btnAdd" class="mini">+ 加一行</button>
+      <span class="hint">填仪器软件里显示的峰面积，与定 K 时一致</span></div>
+    <div class="scroll">
+      <table id="tab">
+        <thead>
+          <tr>
+            <th class="l">产物</th>
+            <th>峰面积</th>
+            <th>K <span class="hint">面积 ÷ 进样 μmol</span></th>
+            <th>电子数 e</th>
+            <th>溶解系数 <span class="hint">液/气</span></th>
+            <th>n 进样 <span class="hint">μmol</span></th>
+            <th>c <span class="hint">μmol/mL</span></th>
+            <th>n 总量 <span class="hint">μmol</span></th>
+            <th>μmol/g</th>
+            <th>μmol·g⁻¹·h⁻¹</th>
+            <th>摩尔 %</th>
+            <th>电子 %</th>
+            <th></th>
+          </tr>
+        </thead>
+        <tbody id="body"></tbody>
+        <tfoot>
+          <tr>
+            <td class="l">合计</td>
+            <td></td><td></td><td></td><td></td><td></td><td></td>
+            <td id="tN">—</td><td></td><td></td>
+            <td id="tSel">100 %</td>
+            <td id="tSelE">100 %</td>
+            <td></td>
+          </tr>
+        </tfoot>
+      </table>
+    </div>
+    <div class="note" id="diss" style="margin-top:8px"></div>
+  </section>
+
+  <section class="card">
+    <div class="acts">
+      <button id="btnSave" class="primary">保存参数</button>
+      <button id="btnReload">重新读取</button>
+      <button id="btnReset">恢复默认</button>
+      <button id="btnCsv">导出 CSV</button>
+      <button id="btnCopy">复制表格</button>
+      <span id="msg"></span>
+    </div>
+    <div class="note">
+      峰面积 ÷ K 得到进样体积里的量（μmol），除以进样体积得到浓度（μmol/mL），乘顶空体积得到总量；
+      勾选溶解态时再把液体里的部分加上。<br>
+      K 和峰解析页标定表里的是同一个：面积 ÷ K 就是进样体积里的 μmol。<br>
+      溶解系数是液相浓度与气相浓度之比，25 °C 纯水：H₂ 0.019、O₂ 0.030、N₂ 0.015。
+    </div>
+  </section>
+</main>
+
+<script>
+'use strict';
+
+const $ = s => document.querySelector(s);
+const DEFAULT_ROWS = [
+  { name: 'H2', area: 0, K: 0, e: 2, kh: 0.019 },
+  { name: 'O2', area: 0, K: 0, e: 4, kh: 0.030 },
+  { name: 'N2', area: 0, K: 0, e: 0, kh: 0.015 },
+];
+const DEFAULT_PARAMS = { vinj: 0.1, vcell: 70, vadded: 3, timeh: 3, mass: 2, dissolve: false };
+
+let rows = DEFAULT_ROWS.map(r => ({ ...r }));
+let params = { ...DEFAULT_PARAMS };
+
+/* ---------- 主题：跟随系统 / 固定浅色 / 固定深色 ---------- */
+const mqDark = window.matchMedia ? matchMedia('(prefers-color-scheme: dark)') : null;
+function themeMode() {
+  let m = 'system';
+  try { m = localStorage.getItem('gc_theme') || 'system'; } catch (e) { /* 忽略 */ }
+  return (m === 'light' || m === 'dark') ? m : 'system';
+}
+function applyTheme() {
+  const m = themeMode();
+  const dark = m === 'dark' || (m === 'system' && !!(mqDark && mqDark.matches));
+  document.documentElement.setAttribute('data-theme', dark ? 'dark' : 'light');
+  document.documentElement.setAttribute('data-theme-mode', m);
+  const sel = $('#theme');
+  if (sel && sel.value !== m) sel.value = m;
+}
+if (mqDark) {
+  const onScheme = () => { if (themeMode() === 'system') applyTheme(); };
+  if (mqDark.addEventListener) mqDark.addEventListener('change', onScheme);
+  else if (mqDark.addListener) mqDark.addListener(onScheme);
+}
+function bindTheme() {
+  const sel = $('#theme');
+  if (!sel) return;
+  sel.value = themeMode();
+  sel.onchange = () => {
+    try { localStorage.setItem('gc_theme', sel.value); } catch (e) { /* 忽略 */ }
+    applyTheme();
+  };
+}
+bindTheme();
+applyTheme();
+
+/* ---------- 数值格式化 ---------- */
+function fmt(v, d = 4) {
+  if (v === null || v === undefined || !isFinite(v)) return '—';
+  if (v === 0) return '0';
+  const a = Math.abs(v);
+  if (a < 1e-4 || a >= 1e5) return v.toExponential(2).replace(/\.?0+e/, 'e');
+  return String(+v.toPrecision(d));
+}
+
+/* ---------- 表格 ---------- */
+function numInput(val, cls, onch) {
+  const el = document.createElement('input');
+  el.type = 'number';
+  if (cls) el.className = cls;
+  el.step = 'any';
+  el.value = val;
+  el.addEventListener('input', () => { onch(el.value); recalc(); scheduleSave(); });
+  return el;
+}
+
+function addRow(r, rebuild) {
+  const tr = document.createElement('tr');
+  const tdName = document.createElement('td');
+  tdName.className = 'l';
+  const nameEl = document.createElement('input');
+  nameEl.type = 'text';
+  nameEl.value = r.name;
+  nameEl.addEventListener('input', () => { r.name = nameEl.value.trim(); recalc(); scheduleSave(); });
+  tdName.appendChild(nameEl);
+
+  const mkTD = (child, cls) => { const td = document.createElement('td'); if (cls) td.className = cls; if (child) td.appendChild(child); return td; };
+
+  const tdArea = mkTD(numInput(r.area, 'area', v => { r.area = numOr0(v); }));
+  const tdK = mkTD(numInput(r.K, '', v => { r.K = numOr0(v); }));
+  const tdE = mkTD(numInput(r.e, 'small', v => { r.e = numOr0(v); }));
+  const tdKh = mkTD(numInput(r.kh, 'small', v => { r.kh = numOr0(v); }));
+
+  // 列顺序：产物、面积、K、e、kh、n进样、c、n、μmol/g、速率、摩尔%、电子%、删除
+  const out = {};
+  ['nInj', 'c', 'n', 'yg', 'rate', 'sel', 'selE', 'del'].forEach(k => {
+    out[k] = mkTD(null, k === 'del' ? 'out del' : 'out');
+  });
+  tr.appendChild(tdName); tr.appendChild(tdArea); tr.appendChild(tdK); tr.appendChild(tdE); tr.appendChild(tdKh);
+  ['nInj', 'c', 'n', 'yg', 'rate', 'sel', 'selE'].forEach(k => tr.appendChild(out[k]));
+  tr.appendChild(out.del);
+
+  const delBtn = document.createElement('button');
+  delBtn.textContent = '×';
+  delBtn.title = '删除这一行';
+  delBtn.onclick = () => { rows = rows.filter(x => x !== r); rebuild(); };
+  out.del.appendChild(delBtn);
+
+  r._cells = out;
+  $('#body').appendChild(tr);
+}
+
+const numOr0 = v => { const n = parseFloat(v); return isFinite(n) ? n : 0; };
+
+function rebuild() {
+  $('#body').innerHTML = '';
+  rows.forEach(r => addRow(r));
+  recalc();
+}
+
+/* ---------- 计算 ---------- */
+function readParams() {
+  params.vinj = numOr0($('#vinj').value);
+  params.vcell = numOr0($('#vcell').value);
+  params.vadded = numOr0($('#vadded').value);
+  params.timeh = numOr0($('#timeh').value);
+  params.mass = numOr0($('#mass').value);
+  params.dissolve = $('#dissolve').checked;
+}
+
+function recalc() {
+  readParams();
+  const vinj = params.vinj, vhead = params.vcell - params.vadded;
+  const vadd = params.vadded, t = params.timeh, mg = params.mass;
+  $('#vhead').value = isFinite(vhead) ? String(+vhead.toFixed(4)) : '';
+
+  // 体积告警
+  const warn = $('#warn');
+  const msgs = [];
+  if (vhead < 0) msgs.push('<b>顶空 = 池 − 加入 是负数</b>，检查体积');
+  else if (vhead === 0) msgs.push('顶空体积为 0，只剩溶解态');
+  if (!(vinj > 0)) msgs.push('进样体积必须大于 0');
+  if (!(mg > 0)) msgs.push('催化剂质量必须大于 0（否则 μmol/g 算不出）');
+  if (msgs.length) { warn.innerHTML = msgs.join('；'); warn.style.display = 'block'; }
+  else warn.style.display = 'none';
+
+  const vEff = vhead > 0 ? vhead : 0;
+  let sumN = 0, sumNE = 0, sumHead = 0, sumDiss = 0;
+
+  rows.forEach(r => {
+    const A = +r.area, K = +r.K, e = +r.e, kh = +r.kh;
+    const ok = A > 0 && K > 0 && vinj > 0;
+    const nInj = ok ? A / K : null;
+    const c = ok ? nInj / vinj : null;
+    const vDiss = (params.dissolve && kh > 0) ? kh * vadd : 0;   // 溶解态等效体积
+    const volFactor = vEff + vDiss;
+    const n = (c !== null && volFactor > 0) ? c * volFactor : null;
+    const nHead = (c !== null && vEff > 0) ? c * vEff : null;
+    const nDiss = (c !== null && vDiss > 0) ? c * vDiss : null;
+    const yg = (n !== null && mg > 0) ? n * 1000 / mg : null;
+    const rate = (yg !== null && t > 0) ? yg / t : null;
+    if (n !== null) { sumN += n; sumNE += n * (e > 0 ? e : 0); }
+    if (nHead !== null) sumHead += nHead;
+    if (nDiss !== null) sumDiss += nDiss;
+
+    const cc = r._cells;
+    cc.nInj.textContent = fmt(nInj);
+    cc.c.textContent = fmt(c);
+    cc.n.textContent = fmt(n);
+    cc.yg.textContent = fmt(yg);
+    cc.rate.textContent = fmt(rate);
+    cc.sel.textContent = '—';
+    cc.selE.textContent = '—';
+    cc.sel.dataset.n = n === null ? '' : String(n);
+    cc.selE.dataset.ne = n === null ? '' : String(n * (e > 0 ? e : 0));
+    if (!ok) { cc.nInj.className = 'out na'; cc.c.className = 'out na'; cc.n.className = 'out na'; }
+    else { cc.nInj.className = 'out'; cc.c.className = 'out'; cc.n.className = 'out'; }
+  });
+
+  // 百分比（需要先知道总和）
+  rows.forEach(r => {
+    const cc = r._cells;
+    const n = cc.sel.dataset.n, ne = cc.selE.dataset.ne;
+    if (n !== '' && sumN > 0) cc.sel.textContent = fmt(100 * (+n) / sumN, 3) + ' %';
+    if (ne !== '' && sumNE > 0) cc.selE.textContent = fmt(100 * (+ne) / sumNE, 3) + ' %';
+  });
+
+  $('#tN').textContent = sumN > 0 ? fmt(sumN) : '—';
+  $('#tSel').textContent = sumN > 0 ? '100 %' : '—';
+  $('#tSelE').textContent = sumNE > 0 ? '100 %' : '—';
+
+  // 顶空 / 溶解态各贡献多少，勾不勾一眼看得出来
+  const diss = $('#diss');
+  if (sumN > 0) {
+    const pct = 100 * sumDiss / sumN;
+    diss.innerHTML = '合计 <b>' + fmt(sumN) + '</b> μmol ＝ 顶空里 <b>' + fmt(sumHead) +
+      '</b> ＋ 溶在液体里 <b>' + fmt(sumDiss) + '</b>' +
+      (sumDiss > 0 ? '（溶解部分占 ' + fmt(pct, 2) + ' %）' : '');
+  } else {
+    diss.innerHTML = '';
+  }
+}
+
+/* ---------- 保存 / 读取 ---------- */
+function snapshot() {
+  readParams();
+  return {
+    version: 1,
+    vinj: params.vinj, vcell: params.vcell, vadded: params.vadded,
+    timeh: params.timeh, mass: params.mass, dissolve: params.dissolve,
+    products: rows.map(r => ({ name: r.name, area: +r.area, K: +r.K, e: +r.e, kh: +r.kh })),
+  };
+}
+
+function apply(data) {
+  if (!data || typeof data !== 'object') return;
+  params = {
+    vinj: data.vinj !== undefined ? +data.vinj : DEFAULT_PARAMS.vinj,
+    vcell: data.vcell !== undefined ? +data.vcell : DEFAULT_PARAMS.vcell,
+    vadded: data.vadded !== undefined ? +data.vadded : DEFAULT_PARAMS.vadded,
+    timeh: data.timeh !== undefined ? +data.timeh : DEFAULT_PARAMS.timeh,
+    mass: data.mass !== undefined ? +data.mass : DEFAULT_PARAMS.mass,
+    dissolve: !!data.dissolve,
+  };
+  $('#vinj').value = params.vinj; $('#vcell').value = params.vcell;
+  $('#vadded').value = params.vadded; $('#timeh').value = params.timeh;
+  $('#mass').value = params.mass; $('#dissolve').checked = params.dissolve;
+  const list = Array.isArray(data.products) && data.products.length ? data.products : DEFAULT_ROWS;
+  rows = list.map(p => ({
+    name: p.name || '', area: +p.area || 0, K: +p.K || 0,
+    e: p.e === undefined ? 0 : +p.e, kh: p.kh === undefined ? 0 : +p.kh,
+  }));
+  rebuild();
+}
+
+function say(text, isErr) {
+  const el = $('#msg');
+  el.textContent = text;
+  el.className = isErr ? 'err' : '';
+  clearTimeout(say._t);
+  say._t = setTimeout(() => { el.textContent = ''; }, 4000);
+}
+
+async function loadSaved() {
+  try {
+    const r = await fetch('/api/tcd_calc', { cache: 'no-store' });
+    const d = await r.json();
+    // 服务端可能回 {ok, config}，也可能直接回配置本体，两种都认
+    const cfg = (d && d.config) || (d && d.products ? d : null);
+    if (cfg) { apply(cfg); }
+    else { apply({}); }
+  } catch (e) {
+    apply({});
+    say('读取失败：' + e.message, true);
+  }
+}
+
+/* 改了就自动存，下次打开直接是这个值 */
+let _saveTimer = null;
+function scheduleSave() {
+  clearTimeout(_saveTimer);
+  _saveTimer = setTimeout(() => saveNow(true), 700);
+}
+
+async function saveNow(auto) {
+  try {
+    const r = await fetch('/api/tcd_calc', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ config: snapshot() }),
+    });
+    const d = await r.json();
+    if (!d.ok) throw new Error(d.error || '保存失败');
+    if (!auto) say('已保存');
+  } catch (e) {
+    say('保存失败：' + e.message, true);
+  }
+}
+
+$('#btnSave').onclick = () => saveNow(false);
+
+$('#btnReload').onclick = () => loadSaved();
+
+$('#btnReset').onclick = () => {
+  params = { ...DEFAULT_PARAMS };
+  rows = DEFAULT_ROWS.map(r => ({ ...r }));
+  $('#vinj').value = params.vinj; $('#vcell').value = params.vcell;
+  $('#vadded').value = params.vadded; $('#timeh').value = params.timeh;
+  $('#mass').value = params.mass; $('#dissolve').checked = params.dissolve;
+  rebuild();
+  scheduleSave();
+  say('已恢复默认');
+};
+
+$('#btnAdd').onclick = () => {
+  rows.push({ name: '', area: 0, K: 0, e: 0, kh: 0 });
+  rebuild();
+};
+
+/* ---------- 导出 ---------- */
+function tableTSV() {
+  const head = ['产物', '峰面积', 'K', '电子数e', '溶解系数', 'n进样/μmol', 'c/(μmol/mL)',
+    'n总量/μmol', 'μmol/g', 'μmol·g⁻¹·h⁻¹', '摩尔%', '电子%'];
+  const lines = [head.join('\t')];
+  lines.push(['条件', '进样体积/mL', params.vinj, '反应池体积/mL', params.vcell,
+    '加入体积/mL', params.vadded, '顶空体积/mL', +(params.vcell - params.vadded).toFixed(4),
+    '反应时间/h', params.timeh, '催化剂质量/mg', params.mass,
+    '计入溶解态', params.dissolve ? '是' : '否'].join('\t'));
+  rows.forEach(r => {
+    const cc = r._cells;
+    lines.push([r.name, r.area, r.K, r.e, r.kh, cc.nInj.textContent, cc.c.textContent,
+      cc.n.textContent, cc.yg.textContent, cc.rate.textContent, cc.sel.textContent, cc.selE.textContent].join('\t'));
+  });
+  return lines.join('\r\n');
+}
+
+$('#btnCsv').onclick = () => {
+  const blob = new Blob(['\ufeff' + tableTSV()], { type: 'text/csv;charset=utf-8' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  const d = new Date(), p2 = n => String(n).padStart(2, '0');
+  a.download = 'TCD换算_' + d.getFullYear() + p2(d.getMonth() + 1) + p2(d.getDate()) + '_' +
+    p2(d.getHours()) + p2(d.getMinutes()) + '.csv';
+  document.body.appendChild(a); a.click();
+  setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
+};
+
+$('#btnCopy').onclick = async () => {
+  const text = tableTSV().replace(/\t/g, '\t');
+  try {
+    await navigator.clipboard.writeText(text);
+    say('已复制');
+  } catch (e) {
+    const ta = document.createElement('textarea');
+    ta.value = text; ta.style.position = 'fixed'; ta.style.opacity = '0';
+    document.body.appendChild(ta); ta.select();
+    try { document.execCommand('copy'); say('已复制'); } catch (e2) { say('复制失败：' + e2.message, true); }
+    ta.remove();
+  }
+};
+
+/* 条件那几格也要能触发重算 + 自动保存 */
+['vinj', 'vcell', 'vadded', 'timeh', 'mass'].forEach(id => {
+  $('#' + id).addEventListener('input', () => { recalc(); scheduleSave(); });
+});
+$('#dissolve').addEventListener('change', () => { recalc(); scheduleSave(); });
+
+loadSaved();
+</script>
+</body>
+</html>

@@ -1,5 +1,7 @@
 # 你自己的标定表（按 docs/标准曲线导入须知.md 生成，别再提交上去）
 data/calibration.json
+# TCD 计算器里保存的参数（体积、K、峰面积，含你自己的实验数值）
+data/tcd_calc.json
 设置.json
 
 # Python
