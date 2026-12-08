@@ -429,6 +429,347 @@ def product_channel(prod):
     return 'TCD' if prod.upper().startswith('H2') else 'FID'
 
 
+# ---------------- TCD 模式 · 读文件（TCD-Only） ----------------
+# 只读 TCD 通道，不判断切阀；峰按 RT 表归到 H2 / O2 / N2。
+# 扣空气 = 用空气基准文件的 O2/N2 面积比，把空气带进来的 O2 从样品里减掉：
+#     A(O2)校正 = A(O2) − A(N2) × ratio，ratio = A(O2,空气) / A(N2,空气)
+TCD_FILE_JSON = os.path.join(CFG_DIR, 'tcd_file.json')
+TCD_FILE_MODES = [('air', '扣空气'), ('none', '不扣'), ('calc', '计算器')]
+TCD_FILE_GASES = ('H2', 'O2', 'N2')
+TCD_FILE_KH = {'H2': 0.019, 'O2': 0.030}        # 25 °C 纯水，液/气
+TCD_FILE_RT = {'H2': 2.50, 'O2': 3.45, 'N2': 3.88}
+
+
+def tcd_sub_mode(cfg):
+    """读文件页面的扣减方式：扣空气 / 不扣（计算器模式不会走到这里）"""
+    return 'none' if cfg.get('last_mode') == 'none' else 'air_sub'
+
+
+def tcd_file_default():
+    """文件模式的默认配置：参数和 K 第一次从计算器那份拷过来，之后各存各的"""
+    calc = load_tcd_calc()
+    K = {str(p.get('name') or '').upper(): _as_float(p.get('K')) for p in calc.get('products') or []}
+    return {
+        'version': 1, 'last_mode': 'air', 'dir': '',
+        'rt': dict(TCD_FILE_RT), 'rt_tol': 0.15, 'min_area': 100.0,
+        'air': {'path': '', 'fname': '', 'A_O2': 0.0, 'A_N2': 0.0, 'ratio': 0.0,
+                'stamp': '', 'rt_O2': 0.0, 'rt_N2': 0.0},
+        'params': {'vinj': _as_float(calc.get('vinj'), 0.1),
+                   'vcell': _as_float(calc.get('vcell'), 70.0),
+                   'vadded': _as_float(calc.get('vadded'), 3.0),
+                   'timeh': _as_float(calc.get('timeh'), 3.0),
+                   'mass': _as_float(calc.get('mass'), 2.0),
+                   'dissolve': bool(calc.get('dissolve'))},
+        'K': {'H2': K.get('H2', 0.0), 'O2': K.get('O2', 0.0)},
+    }
+
+
+def _merge_tcd_file(cfg, src):
+    """把 src 里的已知字段并进 cfg（未知字段忽略，缺失字段保留）"""
+    if not isinstance(src, dict):
+        return cfg
+    if src.get('last_mode') in ('air', 'none', 'calc'):
+        cfg['last_mode'] = src['last_mode']
+    if isinstance(src.get('dir'), str):
+        cfg['dir'] = src['dir'].strip()[:400]
+    rt = src.get('rt')
+    if isinstance(rt, dict):
+        for g in TCD_FILE_GASES:
+            v = _as_float(rt.get(g), cfg['rt'][g])
+            if 0 < v < 60:
+                cfg['rt'][g] = v
+    tol = _as_float(src.get('rt_tol'), 0.0)
+    if 0.01 <= tol <= 5:
+        cfg['rt_tol'] = tol
+    if src.get('min_area') is not None:
+        cfg['min_area'] = max(0.0, _as_float(src['min_area'], cfg['min_area']))
+    air = src.get('air')
+    if isinstance(air, dict):
+        cfg['air'] = {'path': str(air.get('path') or '')[:400],
+                      'fname': str(air.get('fname') or '')[:200],
+                      'A_O2': _as_float(air.get('A_O2')),
+                      'A_N2': _as_float(air.get('A_N2')),
+                      'ratio': _as_float(air.get('ratio')),
+                      'stamp': str(air.get('stamp') or '')[:40],
+                      'rt_O2': _as_float(air.get('rt_O2')),
+                      'rt_N2': _as_float(air.get('rt_N2'))}
+    pr = src.get('params')
+    if isinstance(pr, dict):
+        for k in ('vinj', 'vcell', 'vadded', 'timeh', 'mass'):
+            if pr.get(k) is not None:
+                cfg['params'][k] = _as_float(pr[k], cfg['params'][k])
+        if pr.get('dissolve') is not None:
+            cfg['params']['dissolve'] = bool(pr['dissolve'])
+    K = src.get('K')
+    if isinstance(K, dict):
+        for g in ('H2', 'O2'):
+            if K.get(g) is not None:
+                cfg['K'][g] = max(0.0, _as_float(K[g], cfg['K'][g]))
+    return cfg
+
+
+def load_tcd_file():
+    cfg = tcd_file_default()
+    try:
+        with open(TCD_FILE_JSON, encoding='utf-8') as f:
+            return _merge_tcd_file(cfg, json.load(f))
+    except Exception:
+        return cfg
+
+
+def save_tcd_file(body):
+    cfg = _merge_tcd_file(load_tcd_file(), body)
+    try:
+        os.makedirs(os.path.dirname(TCD_FILE_JSON), exist_ok=True)
+        with open(TCD_FILE_JSON, 'w', encoding='utf-8') as f:
+            json.dump(cfg, f, ensure_ascii=False, indent=2)
+    except Exception:
+        _log_exc()
+    return cfg
+
+
+def _is_tcd_name(fname):
+    return (fname.split('-')[0] or '').upper() in TCD_CH
+
+
+def _tcd_date8(dirpath, mmdd, mtime):
+    """样品的日期（YYYYMMDD）：先看文件夹名，文件夹没日期就用「文件名里的月日 + 修改时间的年份」"""
+    s = (dirpath or '').replace('\\', '/')
+    m = re.search(r'(20\d\d)[-_./]?([01]\d)[-_./]?([0-3]\d)', s)
+    if m:
+        return int(m.group(1) + m.group(2) + m.group(3))
+    t = str(mmdd or '')
+    if len(t) == 4 and t.isdigit() and 1 <= int(t[:2]) <= 12 and 1 <= int(t[2:]) <= 31:
+        try:
+            y = time.localtime(mtime).tm_year
+        except (OSError, ValueError, TypeError):
+            return 0
+        return y * 10000 + int(t)
+    return 0
+
+
+def tcd_scan(root):
+    """扫描目录（含子目录）下 TCD 通道的 .src"""
+    root = os.path.abspath(root or '')
+    out = []
+    if not os.path.isdir(root):
+        return out
+    for dp, dn, fs in os.walk(root):
+        dn.sort()
+        for f in sorted(fs):
+            if not f.lower().endswith('.src') or not _is_tcd_name(f):
+                continue
+            fp = os.path.join(dp, f)
+            try:
+                st = os.stat(fp)
+            except OSError:
+                continue
+            info = gc_src.sample_info(f)
+            out.append(dict(path=fp, fname=f, dir=dp, reldir=os.path.relpath(dp, root),
+                            sample=info['sample'], date=info['date'], hm=info['hm'],
+                            channel=info['channel'], d8=_tcd_date8(dp, info['date'], st.st_mtime),
+                            size=st.st_size, mtime=int(st.st_mtime)))
+            if len(out) >= 3000:
+                break
+        if len(out) >= 3000:
+            break
+    out.sort(key=lambda r: (-r['mtime'], r['fname']))
+    return out
+
+
+def tcd_tree(root):
+    """TCD 文件按真实目录结构分组（左侧「按日期 / 文件夹」两个视图共用）"""
+    root = os.path.abspath(root or '')
+    files = tcd_scan(root)
+    bydir = {}
+    for f in files:
+        bydir.setdefault(f['reldir'], []).append(dict(
+            path=f['path'], fname=f['fname'], sample=f['sample'],
+            date=f['date'], hm=f['hm'], d8=f['d8'], mtime=f['mtime'], size=f['size']))
+    dirs = []
+    for rel, samples in bydir.items():
+        s = rel.replace('\\', '/')
+        m = re.search(r'(20\d\d)[-_./]?([01]\d)[-_./]?([0-3]\d)', s)
+        date = int(m.group(1) + m.group(2) + m.group(3)) if m else 0
+        dirs.append(dict(reldir=rel, name=os.path.basename(rel) or rel, date=date,
+                         samples=sorted(samples, key=lambda x: (x['hm'], x['fname']))))
+    dirs.sort(key=lambda d: d['reldir'])
+    return dict(root=root, dirs=dirs, files=files, n=len(files))
+
+
+def tcd_pick(g, cfg):
+    """按 RT 窗口把峰归到 H2 / O2 / N2；返回 ({gas: {rt, area}}, [没归类的 rt])"""
+    rt = cfg.get('rt') or {}
+    tol = _as_float(cfg.get('rt_tol'), 0.15) or 0.15
+    mina = _as_float(cfg.get('min_area'), 100.0)
+    hits, extra = {}, []
+    for p in g.peaks:
+        area = _as_float(p.get('area_fa'))
+        if area < mina:
+            continue
+        gas = None
+        for name in TCD_FILE_GASES:
+            c = _as_float(rt.get(name))
+            if c > 0 and abs(p['rt'] - c) <= tol:
+                gas = name
+                break
+        if gas is None:
+            extra.append(round(p['rt'], 3))
+            continue
+        row = dict(rt=round(p['rt'], 3), area=round(area, 1))
+        if gas not in hits or row['area'] > hits[gas]['area']:
+            hits[gas] = row
+    return hits, extra
+
+
+def tcd_air_read(path, cfg):
+    """读空气文件，返回 O2/N2 面积和比值（ratio = A_O2 / A_N2）"""
+    if not path or not os.path.isfile(path):
+        raise ValueError('找不到这个文件：%s' % (path or '（空）'))
+    g = gc_src.load(path)
+    hits, _ = tcd_pick(g, cfg)
+    o2, n2 = hits.get('O2'), hits.get('N2')
+    if not (o2 and n2):
+        # 空气里只有 O2、N2 两个峰：窗口没对上就取面积最大的两个，先出的当 O2
+        mina = _as_float(cfg.get('min_area'), 100.0)
+        ps = [p for p in g.peaks if _as_float(p.get('area_fa')) >= mina]
+        big = sorted(ps, key=lambda p: -_as_float(p.get('area_fa')))[:2]
+        big.sort(key=lambda p: p['rt'])
+        if len(big) < 2:
+            raise ValueError('这个文件里找不到两个峰（O2、N2）')
+        o2 = dict(rt=round(big[0]['rt'], 3), area=round(_as_float(big[0]['area_fa']), 1))
+        n2 = dict(rt=round(big[1]['rt'], 3), area=round(_as_float(big[1]['area_fa']), 1))
+    if n2['area'] <= 0:
+        raise ValueError('N2 峰面积是 0，算不出比例')
+    info = gc_src.sample_info(g.fname)
+    stamp = ('%s-%s' % (info.get('date') or '', info.get('hm') or '')).strip('-')
+    return dict(path=os.path.abspath(path), fname=g.fname,
+                A_O2=o2['area'], A_N2=n2['area'],
+                ratio=round(o2['area'] / n2['area'], 6),
+                rt_O2=o2['rt'], rt_N2=n2['rt'], stamp=stamp)
+
+
+def tcd_file_row(path, cfg):
+    """一个样品：归峰 → 扣空气 → 换算"""
+    g = gc_src.load(path)
+    info = gc_src.sample_info(g.fname)
+    hits, extra = tcd_pick(g, cfg)
+    area = {k: (hits[k]['area'] if hits.get(k) else 0.0) for k in TCD_FILE_GASES}
+
+    pr = cfg.get('params') or {}
+    vinj = _as_float(pr.get('vinj'), 0.1)
+    vcell = _as_float(pr.get('vcell'), 70.0)
+    vadded = _as_float(pr.get('vadded'), 3.0)
+    timeh = _as_float(pr.get('timeh'), 3.0)
+    mass = _as_float(pr.get('mass'), 2.0)
+    dissolve = bool(pr.get('dissolve'))
+    vhead = max(vcell - vadded, 0.0)
+
+    air = cfg.get('air') or {}
+    ratio = _as_float(air.get('ratio'))
+    mode = tcd_sub_mode(cfg)
+    sub = ratio * area['N2'] if (mode == 'air_sub' and ratio > 0) else 0.0
+    o2c = area['O2'] - sub
+    if o2c < 0:
+        o2c = 0.0
+
+    row = dict(path=path, fname=g.fname, sample=info.get('sample', ''),
+               date=info.get('date', ''), hm=info.get('hm', ''),
+               rt={k: (hits[k]['rt'] if hits.get(k) else None) for k in TCD_FILE_GASES},
+               area=area, sub=round(sub, 1), o2c=round(o2c, 1), extra=extra,
+               mode=mode, vhead=round(vhead, 4),
+               detail=([dict(gas=k, rt=hits[k]['rt'], area=hits[k]['area']) for k in TCD_FILE_GASES
+                        if hits.get(k)] +
+                       [dict(gas='', rt=x, area=None) for x in extra]))
+    for gas, a in (('H2', area['H2']), ('O2', o2c)):
+        K = _as_float((cfg.get('K') or {}).get(gas))
+        kh = TCD_FILE_KH.get(gas, 0.0)
+        if K > 0 and vinj > 0:
+            n_inj = a / K
+            c = n_inj / vinj
+            vdiss = kh * vadded if dissolve else 0.0
+            n = c * (vhead + vdiss)
+            yg = n * 1000.0 / mass if mass > 0 else None
+            rate = yg / timeh if (yg is not None and timeh > 0) else None
+        else:
+            n_inj = c = n = yg = rate = None
+        row[gas] = dict(n_inj=n_inj, c=c, n=n, yg=yg, rate=rate, K=K, a=a)
+    return row
+
+
+def tcd_export_bytes(rows, cfg):
+    """TCD 文件模式的导出：结果 / 峰明细 / 参数 三张表"""
+    from openpyxl import Workbook
+    from openpyxl.styles import Alignment, Font, PatternFill
+    from openpyxl.utils import get_column_letter
+    import io
+    head_font = Font(bold=True)
+    head_fill = PatternFill('solid', fgColor='EAF1F8')
+    ctr = Alignment(horizontal='center', vertical='center', wrap_text=True)
+
+    def deco(ws, widths):
+        for c in ws[1]:
+            c.font = head_font
+            c.fill = head_fill
+            c.alignment = ctr
+        for i, wd in enumerate(widths, 1):
+            ws.column_dimensions[get_column_letter(i)].width = wd
+        ws.freeze_panes = 'A2'
+
+    wb = Workbook()
+    ws = wb.active
+    ws.title = '结果'
+    ws.append(['样品', '文件', '日期', '时间', 'H2 面积', 'O2 面积', 'O2 校正', 'N2 面积',
+               'H2 μmol/g', 'O2 μmol/g', 'H2 μmol·g⁻¹·h⁻¹', 'O2 μmol·g⁻¹·h⁻¹'])
+    for r in rows:
+        ws.append([r.get('sample') or r.get('fname'), r.get('fname'), r.get('date'),
+                   _hhmm(r.get('hm')), r['area']['H2'], r['area']['O2'], r.get('o2c', 0),
+                   r['area']['N2'], r['H2'].get('yg'), r['O2'].get('yg'),
+                   r['H2'].get('rate'), r['O2'].get('rate')])
+    deco(ws, [30, 40, 8, 8, 14, 14, 12, 14, 12, 12, 15, 15])
+
+    ws2 = wb.create_sheet('峰明细')
+    ws2.append(['样品', '文件', '气体', 'RT/min', '面积(fA·s)', '备注'])
+    for r in rows:
+        for d in r.get('detail') or []:
+            note = ''
+            if d.get('gas') == 'O2' and r.get('mode') == 'air_sub':
+                note = '已扣空气'
+            elif not d.get('gas'):
+                note = '未归类'
+            ws2.append([r.get('sample') or r.get('fname'), r.get('fname'),
+                        d.get('gas') or '—', d.get('rt'), d.get('area'), note])
+    deco(ws2, [30, 40, 8, 10, 15, 28])
+
+    ws3 = wb.create_sheet('参数')
+    ws3.append(['项', '值'])
+    air = cfg.get('air') or {}
+    plist = [('模式', '不扣' if tcd_sub_mode(cfg) == 'none' else '扣空气'),
+             ('空气基准', air.get('fname') or (air.get('path') or '（没有）')),
+             ('空气 O2 面积', air.get('A_O2')), ('空气 N2 面积', air.get('A_N2')),
+             ('N2/O2', (round(1 / air['ratio'], 4) if air.get('ratio') else '')),
+             ('进样体积/mL', cfg['params'].get('vinj')),
+             ('反应池体积/mL', cfg['params'].get('vcell')),
+             ('加入体积/mL', cfg['params'].get('vadded')),
+             ('顶空体积/mL', max(cfg['params'].get('vcell', 0) - cfg['params'].get('vadded', 0), 0)),
+             ('反应时间/h', cfg['params'].get('timeh')),
+             ('催化剂质量/mg', cfg['params'].get('mass')),
+             ('计入溶解态', '是' if cfg['params'].get('dissolve') else '否'),
+             ('K(H2)', cfg['K'].get('H2')), ('K(O2)', cfg['K'].get('O2')),
+             ('RT 容差/min', cfg.get('rt_tol')), ('最小面积', cfg.get('min_area'))]
+    for g in TCD_FILE_GASES:
+        plist.append(('RT 中心 ' + g, cfg['rt'].get(g)))
+    for k, v in plist:
+        ws3.append([k, v])
+    deco(ws3, [22, 46])
+
+    bio = io.BytesIO()
+    wb.save(bio)
+    stamp = time.strftime('%Y%m%d_%H%M')
+    return (bio.getvalue(), 'TCD_export_%s.xlsx' % stamp,
+            'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
+
+
 # ---------------- 文件扫描与配对 ----------------
 def scan(root):
     root = os.path.abspath(root)
@@ -905,6 +1246,24 @@ class Handler(BaseHTTPRequestHandler):
             if u.path in ('/calc', '/calc.html'):
                 with open(os.path.join(APP_RES, 'calc.html'), 'rb') as f:
                     return self._send(200, f.read(), 'text/html; charset=utf-8')
+            if u.path in ('/tcd', '/tcd.html'):
+                m = (q.get('m', [''])[0] or '').lower()
+                if m not in ('air', 'none', 'calc'):
+                    m = load_tcd_file().get('last_mode') or 'air'
+                page = 'calc.html' if m == 'calc' else 'tcd.html'
+                with open(os.path.join(APP_RES, page), 'rb') as f:
+                    return self._send(200, f.read(), 'text/html; charset=utf-8')
+            if u.path == '/api/tcd_file':
+                cfg = load_tcd_file()
+                cfg['ok'] = True
+                cfg['modes'] = [dict(id=m, label=l) for m, l in TCD_FILE_MODES]
+                cfg['dir_default'] = cfg.get('dir') or DEFAULT_ROOT
+                return self._send(200, cfg)
+            if u.path == '/api/tcd_file/scan':
+                d = q.get('dir', [''])[0] or load_tcd_file().get('dir') or DEFAULT_ROOT
+                t = tcd_tree(d)
+                t['dir'] = d
+                return self._send(200, t)
             if u.path == '/api/tcd_calc':
                 return self._send(200, dict(ok=True, config=load_tcd_calc()))
             if u.path.startswith('/docs/'):
@@ -995,6 +1354,41 @@ class Handler(BaseHTTPRequestHandler):
                 return self._send(200, load_calib())
             if u.path == '/api/tcd_calc':
                 return self._send(200, dict(ok=True, config=save_tcd_calc(body.get('config') or body)))
+            if u.path == '/api/tcd_file':
+                return self._send(200, dict(ok=True, config=save_tcd_file(body.get('config') or body)))
+            if u.path == '/api/tcd_file/air':
+                cfg = _merge_tcd_file(load_tcd_file(), body.get('config') or {})
+                ref = tcd_air_read(body.get('path') or '', cfg)
+                cfg['air'] = ref
+                cfg = save_tcd_file(cfg)
+                return self._send(200, dict(ok=True, air=ref, config=cfg))
+            if u.path == '/api/tcd_file/calc':
+                cfg = _merge_tcd_file(load_tcd_file(), body.get('config') or {})
+                rows = []
+                for p in [x for x in (body.get('paths') or []) if x][:500]:
+                    try:
+                        rows.append(tcd_file_row(p, cfg))
+                    except Exception as e:
+                        rows.append(dict(path=p, fname=os.path.basename(str(p)),
+                                         error='%s: %s' % (type(e).__name__, e)))
+                return self._send(200, dict(rows=rows, count=len(rows), config=cfg))
+            if u.path == '/api/tcd_file/export':
+                cfg = _merge_tcd_file(load_tcd_file(), body.get('config') or {})
+                rows = []
+                for p in [x for x in (body.get('paths') or []) if x][:500]:
+                    try:
+                        rows.append(tcd_file_row(p, cfg))
+                    except Exception:
+                        continue
+                data, fn, ctype = tcd_export_bytes(rows, cfg)
+                self.send_response(200)
+                self.send_header('Content-Type', ctype)
+                self.send_header('Content-Disposition', 'attachment; filename="%s"' % fn)
+                self.send_header('Content-Length', str(len(data)))
+                self.send_header('Cache-Control', 'no-store')
+                self.end_headers()
+                self.wfile.write(data)
+                return
             if u.path == '/api/calib':
                 return self._send(200, save_calib(body))
             if u.path == '/api/batch':

@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>TCD 计算器</title>
+<title>TCD 模式 · 计算器</title>
 <script>
 /* 配色：默认跟随系统；选过浅色/深色就按选的来（记住上次） */
 (function () {
@@ -55,6 +55,10 @@
   #theme{margin-left:auto;border:1px solid var(--line);border-radius:6px;padding:3px 6px;
     background:var(--panel);color:var(--ink);cursor:pointer;font-size:12.5px}
   #theme:hover{border-color:var(--accent)}
+  /* 模式切换：下拉框，选完记住，下次打开还是这个 */
+  #mode{border:1px solid var(--line);border-radius:6px;padding:3px 8px;background:var(--panel);
+    color:var(--ink);cursor:pointer;font-size:12.5px;font-weight:600}
+  #mode:hover{border-color:var(--accent)}
   #status{margin-left:auto;font-size:12px;color:var(--muted)}
   main{padding:12px 14px 40px;max-width:1560px;margin:0 auto}
   .card{background:var(--panel);border:1px solid var(--line);border-radius:9px;padding:10px 12px;margin-bottom:12px}
@@ -97,8 +101,14 @@
 </head>
 <body>
 <header>
-  <h1>TCD 计算器</h1>
+  <h1>TCD 模式</h1>
+  <select id="mode" title="选模式，下次打开还是这个">
+    <option value="air">扣空气</option>
+    <option value="none">不扣</option>
+    <option value="calc">计算器</option>
+  </select>
   <span class="muted">不读文件，填峰面积就能算</span>
+  <a class="btnlink" href="/docs/TCD模式使用说明.md" target="_blank" title="TCD 模式怎么用">说明</a>
   <a class="btnlink" href="/">← 峰解析</a>
   <select id="theme" title="界面配色">
     <option value="system">跟随系统</option>
@@ -189,6 +199,27 @@ const DEFAULT_ROWS = [
   { name: 'N2', area: 0, K: 0, e: 0, kh: 0.015 },
 ];
 const DEFAULT_PARAMS = { vinj: 0.1, vcell: 70, vadded: 3, timeh: 3, mass: 2, dissolve: false };
+
+/* 模式切换：下拉框，选完记住，下次打开还是这个 */
+(function () {
+  const sel = document.getElementById('mode');
+  if (!sel) return;
+  const save = v => {
+    try {
+      fetch('/api/tcd_file', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ config: { last_mode: v } })
+      });
+    } catch (e) { /* 忽略 */ }
+  };
+  sel.value = 'calc';
+  sel.addEventListener('change', () => {
+    const v = sel.value;
+    save(v);
+    location.href = v === 'calc' ? '/tcd?m=calc' : '/tcd?m=' + v;
+  });
+  save('calc');
+})();
 
 let rows = DEFAULT_ROWS.map(r => ({ ...r }));
 let params = { ...DEFAULT_PARAMS };

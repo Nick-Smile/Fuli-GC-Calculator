@@ -2,6 +2,8 @@
 data/calibration.json
 # TCD 计算器里保存的参数（体积、K、峰面积，含你自己的实验数值）
 data/tcd_calc.json
+# TCD 读文件模式的配置（空气基准面积、RT 表、K，含实验数值）
+data/tcd_file.json
 设置.json
 
 # Python

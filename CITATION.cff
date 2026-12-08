@@ -6,8 +6,8 @@ authors:
   - family-names: "Tan"
     given-names: "Yu-Xuan"
     orcid: "https://orcid.org/0009-0007-3951-813X"
-version: 0.2.0
-date-released: 2026-12-07
+version: 0.3.0
+date-released: 2026-12-08
 repository-code: "https://github.com/Nick-Smile/Fuli-GC-Calculator"
 license: MIT
 keywords:
