@@ -170,6 +170,7 @@
 <header>
   <h1>GC9790Plus 换算器</h1>
   <input id="root" type="text" spellcheck="false">
+  <button id="btnBrowse" type="button" title="选择数据文件夹并自动扫描">浏览…</button>
   <button id="btnScan" class="primary">扫描</button>
   <input id="filter" type="text" placeholder="过滤 样品/文件夹…" style="width:150px">
   <button id="btnExp" class="primary">批量导出</button>
@@ -941,6 +942,32 @@ window.addEventListener('resize', resize);
   } catch (e) { }
   $('#root').value = localStorage.getItem('gc_root') || (CAL && CAL.root_default) || '';
   $('#root').onchange = () => localStorage.setItem('gc_root', $('#root').value);
+  $('#btnBrowse').onclick = async () => {
+    const input = $('#root');
+    const button = $('#btnBrowse');
+    button.disabled = true;
+    try {
+      const response = await fetch('/api/choose-folder', {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json', 'X-GC-Folder': '1'},
+        body: JSON.stringify({initial: input.value.trim()})
+      });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error || '无法选择文件夹');
+      if (!result.path) return;
+      if (input.value !== result.path) {
+        S.sel.clear();
+        S.autoOpened = false;
+      }
+      localStorage.setItem('gc_root', result.path);
+      input.value = result.path;
+      await scan();
+    } catch (e) {
+      $('#status').textContent = e.message;
+    } finally {
+      button.disabled = false;
+    }
+  };
   $('#btnScan').onclick = scan;
   $('#filter').oninput = () => { S.q = $('#filter').value.trim(); renderList(); };
   $('#tabRecent').onclick = () => {

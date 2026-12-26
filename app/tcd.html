@@ -127,13 +127,14 @@
 </head>
 <body>
 <header>
-  <h1>TCD 模式</h1>
+  <h1>TCD 模式 · v0.4.0</h1>
   <select id="mode" title="选模式，下次打开还是这个">
     <option value="air">扣空气</option>
     <option value="none">不扣</option>
     <option value="calc">计算器</option>
   </select>
   <input id="dir" type="text" spellcheck="false" placeholder="TCD 数据目录">
+  <button id="btnBrowse" type="button" title="选择数据文件夹并自动扫描">浏览…</button>
   <button id="btnScan" class="primary">扫描</button>
   <input id="filter" type="text" spellcheck="false" placeholder="过滤文件名…">
   <button id="btnExp" class="primary">导出</button>
@@ -203,8 +204,9 @@
             <th>N2 面积</th>
             <th>H2 <span class="sub2">μmol/g</span></th>
             <th>O2 <span class="sub2">μmol/g</span></th>
-            <th>H2 <span class="sub2">μmol·g⁻¹·h⁻¹</span></th>
-            <th>O2 <span class="sub2">μmol·g⁻¹·h⁻¹</span></th>
+            <th>H2 <span class="sub2">μmol/h</span></th>
+            <th>O2 <span class="sub2">μmol/h</span></th>
+            <th title="体系总量之比，氧为零或缺数据时不计算">H₂/O₂ <span class="sub2">摩尔比</span></th>
           </tr>
         </thead>
         <tbody id="body"></tbody>
@@ -346,7 +348,7 @@ function updateHint() {
     $('#hint').textContent = 'A(O2)校正 = A(O2) − A(N2) × ' + a.ratio.toFixed(6) +
       '（= A(N2) ÷ ' + (1 / a.ratio).toFixed(4) + '）';
   } else {
-    $('#hint').textContent = '还没有空气基准：O2 暂时按原面积算。';
+    $('#hint').textContent = '缺空气基准，暂不计算 O₂ 和氢氧比。要用原面积，请选「不扣」。';
   }
 }
 
@@ -364,6 +366,8 @@ async function scan() {
   DIRS = r.dirs || [];
   FILES = r.files || [];
   SEL = new Set();
+  ++seq;
+  ROWS = [];
   openLatestDay();
   renderList();
   fillAirList();
@@ -598,7 +602,7 @@ function renderTable() {
   body.innerHTML = ROWS.map(r => {
     if (r.error) {
       return '<tr><td class="l">' + esc(r.fname || r.path) + '</td>' +
-        '<td class="err" colspan="8">' + esc(r.error) + '</td></tr>';
+        '<td class="err" colspan="9">' + esc(r.error) + '</td></tr>';
     }
     return '<tr title="' + esc(r.path) + '">' +
       '<td class="l">' + esc(r.sample || r.fname) + '<div class="sub">' + esc(r.date + '-' + r.hm) + '</div></td>' +
@@ -609,7 +613,7 @@ function renderTable() {
       '<td>' + fmt(r.H2 && r.H2.yg, 5) + '</td>' +
       '<td>' + fmt(r.O2 && r.O2.yg, 5) + '</td>' +
       '<td>' + fmt(r.H2 && r.H2.rate, 6) + '</td>' +
-      '<td>' + fmt(r.O2 && r.O2.rate, 6) + '</td></tr>';
+      '<td>' + fmt(r.O2 && r.O2.rate, 6) + '</td><td><strong>' + fmt(r.h2_o2, 4) + '</strong></td></tr>';
   }).join('');
   say('已选 ' + ROWS.length + ' 个');
 }
@@ -637,6 +641,27 @@ async function exportXlsx() {
 
 /* ---------- 事件 ---------- */
 function bind() {
+  $('#btnBrowse').onclick = async () => {
+    const input = $('#dir');
+    const button = $('#btnBrowse');
+    button.disabled = true;
+    try {
+      const response = await fetch('/api/choose-folder', {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json', 'X-GC-Folder': '1'},
+        body: JSON.stringify({initial: input.value.trim()})
+      });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error || '无法选择文件夹');
+      if (!result.path) return;
+      input.value = result.path;
+      await scan();
+    } catch (e) {
+      say(e.message, true);
+    } finally {
+      button.disabled = false;
+    }
+  };
   $('#btnScan').onclick = scan;
   $('#dir').addEventListener('keydown', e => { if (e.key === 'Enter') scan(); });
   $('#filter').addEventListener('input', renderList);

@@ -37,7 +37,7 @@ pip install openpyxl
 python app/main.py          # 或双击 GC9790Plus换算器.bat
 ```
 
-启动后自动打开 `http://127.0.0.1:8756/`（端口占用会自动 +1）。
+Windows 双击「启动换算器.vbs」或便携版 EXE，浏览器自动进入 TCD。关闭最后一个换算器页面约 5～8 秒后自动退出。可用「退出换算器.vbs」提前结束本地服务。
 
 ---
 
@@ -110,7 +110,7 @@ python app/main.py          # 或双击 GC9790Plus换算器.bat
   导出时记在「峰明细」的「未归类」里
 - 左边的文件列表有「按日期」（年 → 月 → 日）和「文件夹」（真实目录树）两种视图，
   点样品就是勾上，组标题前可以整组勾选
-- 表格列：H₂ 面积 / O₂ 面积 / **O₂ 校正** / N₂ 面积 / μmol·g⁻¹ / μmol·g⁻¹·h⁻¹，没有合计（样品之间不能相加）
+- TCD 结果依次显示峰面积、O₂ 校正、质量归一产量（μmol/g）、平均产气速率（μmol/h）及 H₂/O₂ 摩尔比。
 - 扫描目录 → 勾选文件 → 一次出整张表，可导出 Excel（结果 / 峰明细 / 参数）
 - 空气基准、数据目录都会记住；数据目录和「峰解析」页互不影响
 - 空气基准最好和样品同一批测，换柱或隔天重新测一针更稳
@@ -168,7 +168,7 @@ GC9790Plus换算器.bat
   author       = {Tan, Yu-Xuan},
   title        = {Fuli-GC-Calculator: GC9790Plus 峰解析与换算工具},
   year         = {2026},
-  version      = {v0.3.0},
+  version      = {v0.4.0},
   url          = {https://github.com/Nick-Smile/Fuli-GC-Calculator},
   orcid        = {https://orcid.org/0009-0007-3951-813X}
 }

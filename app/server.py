@@ -27,6 +27,7 @@ import socket
 import sys
 import tempfile
 import threading
+import subprocess
 import time
 import traceback
 import webbrowser
@@ -203,10 +204,11 @@ CAL_JSON = os.path.join(CFG_DIR, 'calibration.json')
 if FROZEN:
     try:
         os.makedirs(CFG_DIR, exist_ok=True)
-        if not os.path.isfile(CAL_JSON):
-            _src = os.path.join(BASE, 'data', 'calibration.json')
-            if os.path.isfile(_src):
-                shutil.copyfile(_src, CAL_JSON)
+        for filename in ('calibration.json', 'tcd_calc.json', 'tcd_file.json'):
+            seed = os.path.join(BASE, 'data', filename)
+            dest = os.path.join(CFG_DIR, filename)
+            if os.path.isfile(seed) and not os.path.exists(dest):
+                shutil.copyfile(seed, dest)
     except Exception:
         _log_exc()
 _CAL = None
@@ -363,7 +365,7 @@ def load_tcd_calc():
             prods = saved.get('products')
             if isinstance(prods, list) and prods:
                 cfg['products'] = [{'name': str(p.get('name') or ''),
-                                    'area': _as_float(p.get('area')),
+                                    'area': _as_float(p.get('area'), None),
                                     'K': _as_float(p.get('K')),
                                     'e': _as_float(p.get('e')),
                                     'kh': _as_float(p.get('kh'))}
@@ -390,7 +392,7 @@ def save_tcd_calc(body):
             if not isinstance(p, dict):
                 continue
             clean.append({'name': str(p.get('name') or '')[:24],
-                          'area': _as_float(p.get('area')),
+                          'area': _as_float(p.get('area'), None),
                           'K': _as_float(p.get('K')),
                           'e': _as_float(p.get('e')),
                           'kh': _as_float(p.get('kh'))})
@@ -681,19 +683,28 @@ def tcd_file_row(path, cfg):
                detail=([dict(gas=k, rt=hits[k]['rt'], area=hits[k]['area']) for k in TCD_FILE_GASES
                         if hits.get(k)] +
                        [dict(gas='', rt=x, area=None) for x in extra]))
+    oxygen_ok = 'O2' in hits and (mode == 'none' or ('N2' in hits and ratio > 0))
+    if not oxygen_ok:
+        row['o2c'] = None
+    for gas in TCD_FILE_GASES:
+        if gas not in hits:
+            row['area'][gas] = None
     for gas, a in (('H2', area['H2']), ('O2', o2c)):
         K = _as_float((cfg.get('K') or {}).get(gas))
         kh = TCD_FILE_KH.get(gas, 0.0)
-        if K > 0 and vinj > 0:
+        valid = gas in hits and (gas != 'O2' or oxygen_ok)
+        if valid and K > 0 and vinj > 0 and vcell >= vadded >= 0 and (vhead > 0 or (dissolve and kh * vadded > 0)):
             n_inj = a / K
             c = n_inj / vinj
             vdiss = kh * vadded if dissolve else 0.0
             n = c * (vhead + vdiss)
             yg = n * 1000.0 / mass if mass > 0 else None
-            rate = yg / timeh if (yg is not None and timeh > 0) else None
+            rate = n / timeh if timeh > 0 else None
         else:
             n_inj = c = n = yg = rate = None
         row[gas] = dict(n_inj=n_inj, c=c, n=n, yg=yg, rate=rate, K=K, a=a)
+    h, o = row['H2']['n'], row['O2']['n']
+    row['h2_o2'] = h / o if h is not None and o is not None and o > 0 else None
     return row
 
 
@@ -720,13 +731,14 @@ def tcd_export_bytes(rows, cfg):
     ws = wb.active
     ws.title = '结果'
     ws.append(['样品', '文件', '日期', '时间', 'H2 面积', 'O2 面积', 'O2 校正', 'N2 面积',
-               'H2 μmol/g', 'O2 μmol/g', 'H2 μmol·g⁻¹·h⁻¹', 'O2 μmol·g⁻¹·h⁻¹'])
+               'H2 μmol/g', 'O2 μmol/g', 'H2 μmol/h', 'O2 μmol/h', 'H2/O2 摩尔比'])
     for r in rows:
         ws.append([r.get('sample') or r.get('fname'), r.get('fname'), r.get('date'),
                    _hhmm(r.get('hm')), r['area']['H2'], r['area']['O2'], r.get('o2c', 0),
                    r['area']['N2'], r['H2'].get('yg'), r['O2'].get('yg'),
-                   r['H2'].get('rate'), r['O2'].get('rate')])
-    deco(ws, [30, 40, 8, 8, 14, 14, 12, 14, 12, 12, 15, 15])
+                   r['H2'].get('rate'), r['O2'].get('rate'), r.get('h2_o2')])
+        ws.cell(ws.max_row, 13).number_format = '0.0000'
+    deco(ws, [30, 40, 8, 8, 14, 14, 12, 14, 12, 12, 15, 15, 18])
 
     ws2 = wb.create_sheet('峰明细')
     ws2.append(['样品', '文件', '气体', 'RT/min', '面积(fA·s)', '备注'])
@@ -734,7 +746,7 @@ def tcd_export_bytes(rows, cfg):
         for d in r.get('detail') or []:
             note = ''
             if d.get('gas') == 'O2' and r.get('mode') == 'air_sub':
-                note = '已扣空气'
+                note = '已扣空气' if r.get('o2c') is not None else '未扣，检查空气基准和 N2 峰'
             elif not d.get('gas'):
                 note = '未归类'
             ws2.append([r.get('sample') or r.get('fname'), r.get('fname'),
@@ -744,7 +756,7 @@ def tcd_export_bytes(rows, cfg):
     ws3 = wb.create_sheet('参数')
     ws3.append(['项', '值'])
     air = cfg.get('air') or {}
-    plist = [('模式', '不扣' if tcd_sub_mode(cfg) == 'none' else '扣空气'),
+    plist = [('平均速率 μmol/h', '体系总量 μmol ÷ 反应时间 h'), ('H2/O2', 'H2 总量 ÷ O2 总量，氧为零或缺数据时留空'), ('模式', '不扣' if tcd_sub_mode(cfg) == 'none' else '扣空气'),
              ('空气基准', air.get('fname') or (air.get('path') or '（没有）')),
              ('空气 O2 面积', air.get('A_O2')), ('空气 N2 面积', air.get('A_N2')),
              ('N2/O2', (round(1 / air['ratio'], 4) if air.get('ratio') else '')),
@@ -1220,6 +1232,47 @@ def export_bytes(body):
 
 
 # ---------------- HTTP ----------------
+folder_lock = threading.Lock()
+
+
+def enable_picker_dpi():
+    """在独立选目录进程创建首个窗口前启用逐显示器 DPI 感知。"""
+    if sys.platform != 'win32':
+        return
+    import ctypes
+
+    user32 = ctypes.windll.user32
+    try:
+        if user32.SetProcessDpiAwarenessContext(ctypes.c_void_p(-4)):  # Per Monitor V2
+            return
+    except AttributeError:
+        pass
+    try:
+        if ctypes.windll.shcore.SetProcessDpiAwareness(2) == 0:
+            return
+    except (AttributeError, OSError):
+        pass
+    user32.SetProcessDPIAware()
+
+
+def choose_folder(initial):
+    enable_picker_dpi()
+    import tkinter as tk
+    from tkinter import filedialog
+
+    window = tk.Tk()
+    try:
+        window.withdraw()
+        window.attributes('-topmost', True)
+        options = {}
+        if initial and os.path.isdir(initial):
+            options['initialdir'] = os.path.abspath(initial)
+        return filedialog.askdirectory(parent=window, title='选择 GC 数据文件夹',
+                                       mustexist=True, **options)
+    finally:
+        window.destroy()
+
+
 class Handler(BaseHTTPRequestHandler):
     def log_message(self, *a):
         pass
@@ -1236,23 +1289,45 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(data)
 
+    def _page(self, filename):
+        with open(os.path.join(APP_RES, filename), 'rb') as f:
+            html = f.read()
+        if hasattr(self.server, 'pages'):
+            with open(os.path.join(APP_RES, 'lifetime.js'), 'rb') as script:
+                html = html.replace(b'</head>', b'<script>' + script.read() + b'</script></head>', 1)
+        return self._send(200, html, 'text/html; charset=utf-8')
+
     def do_GET(self):
         try:
             u = urlparse(self.path)
             q = parse_qs(u.query)
+            if u.path == '/api/page' and hasattr(self.server, 'pages'):
+                if self.headers.get('Accept') != 'text/event-stream':
+                    return self._send(400, {})
+                self.send_response(200)
+                self.send_header('Content-Type', 'text/event-stream')
+                self.send_header('Cache-Control', 'no-store')
+                self.end_headers()
+                self.server.pages.update(1)
+                try:
+                    while True:
+                        self.wfile.write(b': connected\n\n')
+                        time.sleep(1)
+                except OSError:
+                    pass
+                finally:
+                    self.server.pages.update(-1)
+                return
             if u.path in ('/', '/index.html'):
-                with open(os.path.join(APP_RES, 'ui.html'), 'rb') as f:
-                    return self._send(200, f.read(), 'text/html; charset=utf-8')
+                return self._page('ui.html')
             if u.path in ('/calc', '/calc.html'):
-                with open(os.path.join(APP_RES, 'calc.html'), 'rb') as f:
-                    return self._send(200, f.read(), 'text/html; charset=utf-8')
+                return self._page('calc.html')
             if u.path in ('/tcd', '/tcd.html'):
                 m = (q.get('m', [''])[0] or '').lower()
                 if m not in ('air', 'none', 'calc'):
                     m = load_tcd_file().get('last_mode') or 'air'
                 page = 'calc.html' if m == 'calc' else 'tcd.html'
-                with open(os.path.join(APP_RES, page), 'rb') as f:
-                    return self._send(200, f.read(), 'text/html; charset=utf-8')
+                return self._page(page)
             if u.path == '/api/tcd_file':
                 cfg = load_tcd_file()
                 cfg['ok'] = True
@@ -1302,6 +1377,25 @@ class Handler(BaseHTTPRequestHandler):
             u = urlparse(self.path)
             ln = int(self.headers.get('Content-Length', 0))
             body = json.loads(self.rfile.read(ln).decode('utf-8') or '{}')
+            if u.path == '/api/choose-folder':
+                origin = 'http://127.0.0.1:%d' % self.server.server_port
+                if self.headers.get('Origin') != origin or self.headers.get('X-GC-Folder') != '1':
+                    return self._send(403, dict(error='请从本机换算器打开'))
+                if not folder_lock.acquire(blocking=False):
+                    return self._send(409, dict(error='已有文件夹选择窗口打开'))
+                try:
+                    command = [sys.executable]
+                    if not getattr(sys, 'frozen', False):
+                        command.append(os.path.join(APP_RES, 'main.py'))
+                    result = subprocess.run(
+                        command + ['--choose-folder', body.get('initial') or ''],
+                        capture_output=True, check=True, creationflags=subprocess.CREATE_NO_WINDOW)
+                    path = json.loads(result.stdout)
+                except Exception as exc:
+                    return self._send(500, dict(error='打开文件夹窗口失败，' + str(exc)))
+                finally:
+                    folder_lock.release()
+                return self._send(200, dict(path=os.path.normpath(path) if path else ''))
             if u.path == '/api/resolve':
                 names = [os.path.basename(n) for n in body.get('names', [])]
                 root = body.get('root') or DEFAULT_ROOT
@@ -1412,7 +1506,6 @@ class Handler(BaseHTTPRequestHandler):
             if u.path == '/api/show':
                 p = body.get('path', '')
                 if p and os.path.exists(p):
-                    import subprocess
                     subprocess.Popen(['explorer', os.path.normpath(p if os.path.isdir(p) else os.path.dirname(p))])
                 return self._send(200, dict(ok=True))
             return self._send(404, dict(error='not found'))
@@ -1448,32 +1541,8 @@ def make_server(preferred=PORT, tries=12):
 
 
 def main():
-    cfg = load_settings()
-    srv, port = make_server(int(cfg.get('port') or PORT))
-    url = f'http://127.0.0.1:{port}/'
-    c = load_calib()
-    print('=' * 64)
-    print(' GC9790Plus 峰解析与换算器')
-    print(f' 地址：{url}')
-    print(f' 数据目录：{DEFAULT_ROOT or "（还没设置，界面上填 .src 所在文件夹）"}')
-    print(f' 标定表 JSON：{CAL_JSON}')
-    print(f'   产物 {c["products"]}')
-    print(f'   进样 {c["vinj"]} mL / 顶空 {c["vhs"]} mL / 催化剂量默认 {c["mass_default"]} g')
-    for k, v in c['profiles'].items():
-        flag = '★默认' if k == c['default'] else '     '
-        print(f'   {flag} [{k}] {v.get("name", k)}: ' +
-              ', '.join(f'{kk}={vv:g}' for kk, vv in (v.get('K') or {}).items()))
-    print(f'   催化剂预设默认：{c["default"]}（与年份无关，可手动切换）· K 全项目共用一套')
-    if c['note']:
-        print('   ⚠ ' + c['note'])
-    print(f' 面积口径：软件显示面积（含量÷校正因子）；RT 匹配容差 ±{RT_TOL} min')
-    print(' 关闭本窗口即停止服务')
-    print('=' * 64)
-    threading.Timer(1.0, lambda: webbrowser.open(url)).start()
-    try:
-        srv.serve_forever()
-    except KeyboardInterrupt:
-        pass
+    import desktop
+    desktop.run()
 
 
 if __name__ == '__main__':

@@ -15,4 +15,14 @@ import server
 
 
 if __name__ == '__main__':
-    server.main()
+    if sys.argv[1:2] == ['--choose-folder']:
+        import json
+        print(json.dumps(server.choose_folder(sys.argv[2])))
+    else:
+        import desktop
+        try:
+            desktop.run()
+        except Exception as exc:
+            server._log_exc('startup')
+            import ctypes
+            ctypes.windll.user32.MessageBoxW(None, str(exc), 'GC9790Plus', 16)

@@ -101,7 +101,7 @@
 </head>
 <body>
 <header>
-  <h1>TCD 模式</h1>
+  <h1>TCD 模式 · v0.4.0</h1>
   <select id="mode" title="选模式，下次打开还是这个">
     <option value="air">扣空气</option>
     <option value="none">不扣</option>
@@ -130,6 +130,7 @@
       <label class="chk"><input id="dissolve" type="checkbox"> 计入溶解态 <span class="hint">25 °C 默认值，可改</span></label>
     </div>
     <div class="formula">n(μmol) = (峰面积 ÷ K) ÷ 进样体积 × (顶空体积 + 溶解系数 × 加入体积)</div>
+    <div style="margin:10px 0;font-size:14px">H₂/O₂ 摩尔比　<strong id="ratio" style="font-size:18px;font-variant-numeric:tabular-nums">—</strong>　<small id="ratioNote"></small></div>
     <div class="warnline" id="warn"></div>
   </section>
 
@@ -149,7 +150,7 @@
             <th>c <span class="hint">μmol/mL</span></th>
             <th>n 总量 <span class="hint">μmol</span></th>
             <th>μmol/g</th>
-            <th>μmol·g⁻¹·h⁻¹</th>
+            <th>μmol/h</th>
             <th>摩尔 %</th>
             <th>电子 %</th>
             <th></th>
@@ -288,7 +289,7 @@ function addRow(r, rebuild) {
 
   const mkTD = (child, cls) => { const td = document.createElement('td'); if (cls) td.className = cls; if (child) td.appendChild(child); return td; };
 
-  const tdArea = mkTD(numInput(r.area, 'area', v => { r.area = numOr0(v); }));
+  const tdArea = mkTD(numInput(r.area, 'area', v => { r.area = v === '' ? '' : numOr0(v); }));
   const tdK = mkTD(numInput(r.K, '', v => { r.K = numOr0(v); }));
   const tdE = mkTD(numInput(r.e, 'small', v => { r.e = numOr0(v); }));
   const tdKh = mkTD(numInput(r.kh, 'small', v => { r.kh = numOr0(v); }));
@@ -351,7 +352,7 @@ function recalc() {
 
   rows.forEach(r => {
     const A = +r.area, K = +r.K, e = +r.e, kh = +r.kh;
-    const ok = A > 0 && K > 0 && vinj > 0;
+    const ok = r.area !== "" && A >= 0 && vhead >= 0 && vadd >= 0 && K > 0 && vinj > 0;
     const nInj = ok ? A / K : null;
     const c = ok ? nInj / vinj : null;
     const vDiss = (params.dissolve && kh > 0) ? kh * vadd : 0;   // 溶解态等效体积
@@ -360,7 +361,8 @@ function recalc() {
     const nHead = (c !== null && vEff > 0) ? c * vEff : null;
     const nDiss = (c !== null && vDiss > 0) ? c * vDiss : null;
     const yg = (n !== null && mg > 0) ? n * 1000 / mg : null;
-    const rate = (yg !== null && t > 0) ? yg / t : null;
+    const rate = (n !== null && t > 0) ? n / t : null;
+    r.total = n;
     if (n !== null) { sumN += n; sumNE += n * (e > 0 ? e : 0); }
     if (nHead !== null) sumHead += nHead;
     if (nDiss !== null) sumDiss += nDiss;
@@ -378,6 +380,14 @@ function recalc() {
     if (!ok) { cc.nInj.className = 'out na'; cc.c.className = 'out na'; cc.n.className = 'out na'; }
     else { cc.nInj.className = 'out'; cc.c.className = 'out'; cc.n.className = 'out'; }
   });
+
+  const gasRows = name => rows.filter(r => r.name.trim().toUpperCase().replace(/₂/g, '2') === name);
+  const h = gasRows('H2'), o = gasRows('O2');
+  const duplicate = h.length > 1 || o.length > 1;
+  const valid = h.length === 1 && o.length === 1 && Number.isFinite(h[0].total) && o[0].total > 0;
+  $('#ratio').textContent = valid ? (h[0].total / o[0].total).toFixed(4) : '—';
+  $('#ratioNote').textContent = duplicate ? '请检查重复的 H₂ 或 O₂ 行' :
+    valid ? '按体系总量计算' : '请核对 H₂、O₂ 面积和 K，氧气总量须大于零';
 
   // 百分比（需要先知道总和）
   rows.forEach(r => {
@@ -410,7 +420,7 @@ function snapshot() {
     version: 1,
     vinj: params.vinj, vcell: params.vcell, vadded: params.vadded,
     timeh: params.timeh, mass: params.mass, dissolve: params.dissolve,
-    products: rows.map(r => ({ name: r.name, area: +r.area, K: +r.K, e: +r.e, kh: +r.kh })),
+    products: rows.map(r => ({ name: r.name, area: r.area === '' ? null : +r.area, K: +r.K, e: +r.e, kh: +r.kh })),
   };
 }
 
@@ -429,7 +439,7 @@ function apply(data) {
   $('#mass').value = params.mass; $('#dissolve').checked = params.dissolve;
   const list = Array.isArray(data.products) && data.products.length ? data.products : DEFAULT_ROWS;
   rows = list.map(p => ({
-    name: p.name || '', area: +p.area || 0, K: +p.K || 0,
+    name: p.name || '', area: p.area == null ? '' : +p.area, K: +p.K || 0,
     e: p.e === undefined ? 0 : +p.e, kh: p.kh === undefined ? 0 : +p.kh,
   }));
   rebuild();
@@ -501,7 +511,7 @@ $('#btnAdd').onclick = () => {
 /* ---------- 导出 ---------- */
 function tableTSV() {
   const head = ['产物', '峰面积', 'K', '电子数e', '溶解系数', 'n进样/μmol', 'c/(μmol/mL)',
-    'n总量/μmol', 'μmol/g', 'μmol·g⁻¹·h⁻¹', '摩尔%', '电子%'];
+    'n总量/μmol', 'μmol/g', 'μmol/h', '摩尔%', '电子%'];
   const lines = [head.join('\t')];
   lines.push(['条件', '进样体积/mL', params.vinj, '反应池体积/mL', params.vcell,
     '加入体积/mL', params.vadded, '顶空体积/mL', +(params.vcell - params.vadded).toFixed(4),
@@ -512,6 +522,7 @@ function tableTSV() {
     lines.push([r.name, r.area, r.K, r.e, r.kh, cc.nInj.textContent, cc.c.textContent,
       cc.n.textContent, cc.yg.textContent, cc.rate.textContent, cc.sel.textContent, cc.selE.textContent].join('\t'));
   });
+  lines.push(['H2/O2 摩尔比', $('#ratio').textContent === '—' ? '' : $('#ratio').textContent].join('\t'));
   return lines.join('\r\n');
 }
 
